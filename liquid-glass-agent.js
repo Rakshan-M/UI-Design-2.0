@@ -180,8 +180,8 @@
     draggingLens: false,
     draggingAnywhere: false,// True when dragging Lumi anywhere on screen to drop & explain!
     circleSearchActive: false,
-    semiMode: "hero",       // "hero" | "footer" | null (Giant Semicircle Dome states)
-    semiAmount: 1.0,        // 0..1 blend into semicircle dome (shifts eyes up & clips floor)
+    semiMode: "hero",       // "hero" | "footer" | null (footer is a full orb)
+    semiAmount: 1.0,        // 0..1 hero dome blend (shifts eyes up & clips the hero floor)
     lensRelX: 0.52,         // Relative [0..1] position inside #manuscriptSurface
     lensRelY: 0.52,
     x: 88,
@@ -505,12 +505,12 @@
     const overManuscript = msRect && cx >= msRect.left && cx <= msRect.right && cy >= msRect.top && cy <= msRect.bottom;
 
     // 1. Exact Underlying Surface Background (Warm terracotta in Final Footer, Alabaster in Hero/Hub!)
-    const inFooterDome = agent.semiMode === "footer";
-    ctx.fillStyle = compilerOpen ? "#111622" : (inFooterDome ? "#CE734F" : (overManuscript ? "#FCFBF7" : "#F5F4EE"));
+    const inFooter = agent.semiMode === "footer";
+    ctx.fillStyle = compilerOpen ? "#111622" : (inFooter ? "#CE734F" : (overManuscript ? "#FCFBF7" : "#F5F4EE"));
     ctx.fillRect(0, 0, WIN_CSS, WIN_CSS);
 
     // Subtle micro-grid dots when outside manuscript & footer
-    if (!overManuscript && !inFooterDome) {
+    if (!overManuscript && !inFooter) {
       ctx.fillStyle = compilerOpen ? "rgba(130, 175, 255, 0.22)" : "rgba(20, 20, 19, 0.10)";
       const ox = -((winLeft % 26) + 26) % 26;
       const oy = -((winTop % 26) + 26) % 26;
@@ -521,7 +521,7 @@
       }
     }
 
-    // 2. If resting in armchair (not morphed into Hero/Footer semicircle), draw warm lamp glow & chair lines behind sphere
+    // 2. If resting in the armchair away from the hero and footer, draw the warm lamp and chair.
     if (agent.mode === "home" && !agent.semiMode && !compilerOpen) {
       const grad = ctx.createRadialGradient(148, 84, 5, 148, 84, 95);
       grad.addColorStop(0, "rgba(255, 205, 75, 0.55)");
@@ -817,7 +817,7 @@
       return;
     }
 
-    // 2. In Giant Final Footer Semicircle Mode -> Open conversational Lumi chat!
+    // 2. In the footer seat, open conversational Lumi chat!
     if (agent.semiMode === "footer") {
       spawnCelebrationBurst(agent.x + rPx, agent.y + rPx * 0.45, 9, 14);
       agent.happySquintUntil = performance.now() + 1000;
@@ -1692,7 +1692,7 @@
 
   // ------------------------------------------------------------------------
   // MAIN 60FPS LOOP (ONE LIVING WEBGL LUMI ACROSS HERO SEMICIRCLE, SIDEBAR
-  // ARMCHAIR, 122PX MANUSCRIPT LENS, AND TERRACOTTA FOOTER SEMICIRCLE!)
+  // ARMCHAIR, 122PX MANUSCRIPT LENS, AND FULL TERRACOTTA FOOTER ORB!)
   // ------------------------------------------------------------------------
   function tickAgent(now) {
     const seat = document.getElementById("lgRoomSeat");
@@ -1717,7 +1717,7 @@
       homeScale = 0.56;
     }
 
-    // Reset escort mode back to home morph once user scrolls back to very top or down into footer
+    // Let Lumi travel from the manuscript into the footer without clipping the full orb.
     const footerRect = footerSection?.getBoundingClientRect();
     const heroRect = heroSection?.getBoundingClientRect();
     const footerScrollAmt = (!compilerOpen && footerRect)
@@ -1762,20 +1762,19 @@
       const sy = Math.sign(sa) * Math.pow(Math.abs(sa), 0.62);
       agent.targetX = cx + sx * rx - rPx;
       agent.targetY = cy + sy * ry - rPx;
-    } else if (footerScrollAmt > 0.03 && footerRect && !agent.inLensSection) {
-      // GIANT LIQUID GLASS SEMICIRCLE DOME IN FINAL TERRACOTTA FOOTER (CURSOR-TRACKING EYES!)
+    } else if (footerScrollAmt > 0.03 && footerRect) {
+      // Lumi settles as a full, medium-sized orb inside the fixed-height terracotta footer.
       const eFoot = footerScrollAmt * footerScrollAmt * (3 - 2 * footerScrollAmt);
-      const footScale = Math.min(3.85, Math.max(2.55, (footerRect.width * 0.42) / 120));
+      const footScale = Math.min(1.62, Math.max(1.22, Math.min((footerRect.width * 0.36) / 120, (footerRect.height * 0.42) / 120)));
       const footDiam = 120 * footScale;
       const footX = footerRect.left + footerRect.width * 0.5 - footDiam * 0.5;
-      const footY = footerRect.bottom - footDiam * 0.51;
+      const footOffsetY = window.innerWidth <= 780 ? 220 : Math.max(176, footerRect.height * 0.41);
+      const footY = footerRect.top + footOffsetY;
 
       agent.targetScale = homeScale + (footScale - homeScale) * eFoot;
       agent.targetX = homeX + (footX - homeX) * eFoot;
       agent.targetY = homeY + (footY - homeY) * eFoot;
 
-      clipFloorY = footerRect.bottom;
-      targetSemiAmt = eFoot;
       if (eFoot > 0.35) {
         agent.semiMode = "footer";
         roomWrap?.setAttribute("data-home", "false");
@@ -1815,7 +1814,7 @@
       roomWrap?.setAttribute("data-home", "true");
     }
 
-    // Smooth spring physics (snappier during Hero/Footer semicircle scroll morph so floor alignment stays tight!)
+    // Smooth spring physics (snappier while Lumi morphs into or out of the hero dome).
     if (!agent.draggingAnywhere) {
       const morphingDome = targetSemiAmt > 0.02;
       const stiff = morphingDome ? 0.28 : (agent.inLensSection ? 0.22 : (agent.mode === "home" ? 0.16 : 0.09));
@@ -1856,8 +1855,13 @@
       } else {
         greeter.removeAttribute("data-semi-mode");
       }
+      if (agent.semiMode === "footer") {
+        greeter.setAttribute("data-footer-mode", "true");
+      } else {
+        greeter.removeAttribute("data-footer-mode");
+      }
 
-      // Exact Sub-Pixel Floor Clipping: ZERO bottom half protrudes below Hero or Footer floor!
+      // Clip only the hero dome at its floor; footer Lumi remains a full orb.
       const boxH = 120 * agent.scale;
       if (clipFloorY !== null && (agent.y + boxH + 42 * agent.scale) > clipFloorY) {
         const bottomInsetPx = (agent.y + boxH) - clipFloorY;
@@ -1867,7 +1871,7 @@
       }
     }
 
-    // Expressive Cursor-Tracking Eyes (Raised cleanly into upper dome during Hero & Footer Semicircle states!)
+    // Expressive cursor-tracking eyes (raised only during the hero dome state).
     const face = document.getElementById("lgFaceSvg");
     const eyesNormal = document.getElementById("lgEyesNormal");
     const eyesHappy = document.getElementById("lgEyesHappy");

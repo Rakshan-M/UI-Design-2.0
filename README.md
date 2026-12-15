@@ -14,7 +14,8 @@
    - Borderless transparent index separating *AI Agent*, *Overview*, *Subjects & Streams*, *Simulators & Hub*, and *1-Hr Slots & Code Compilers* via tapered incomplete hairlines.
 3. **Unified WebGL Snell-Refraction Liquid Glass Companion (“Lumi”)**
    - Rests in its cozy sidebar armchair with an auto-illuminating golden floor lamp, compact zero-waste speech bubble, and zero-overlap **`✦ Ask AI`** Liquid-Glass pill.
-   - **Seamless Chapter XI Takeover:** Scrolling to the *Liquid Lens Notes* section causes Lumi to fly out of its armchair, scale up to a **122 px optical Liquid Glass lens**, and refract/magnify the exact live DOM characters beneath it in real time as you move or drag across words!
+   - **Seamless Liquid Lens Notes Takeover:** Scrolling to the *Liquid Lens Notes* section causes Lumi to fly out of its armchair, scale up to a **122 px optical Liquid Glass lens**, and refract/magnify the exact live DOM characters beneath it in real time as you move or drag across words. Lumi then settles as a full, medium-sized orb in the fixed-height footer.
+   - **Lab Slots First:** Lab Slots sits directly under Overview in the sidebar and carries the main-goal highlight.
 4. **8 Zero-Install Online Cloud Compilers**
    - **C (GCC 14)** · **C++ 23 (STL)** · **Java 25 (Threads/OOP)** · **HTML5 / CSS3 / JS Live Split-Screen DOM Preview** · **MATLAB R2026b** · **SolidWorks 2026 CAED** · **Python / PyTorch** · **Verilog Vivado HDL**.
 5. **Virtual Physics, Chemistry & Ultra-Detailed 3D Human Z-Anatomy Labs**

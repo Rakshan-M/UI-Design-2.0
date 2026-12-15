@@ -70,6 +70,15 @@
               </button>
             </div>
 
+            <div class="nav-group lab-slots-priority" data-section="section-slots">
+              <button class="nav-row" onclick="handleNavClick('slots', 'section-slots', this)">
+                <span class="nav-label">Lab Slots</span>
+                <span class="nav-dots" aria-hidden="true"></span>
+                <span class="nav-focus-badge">MAIN GOAL</span>
+                <span class="nav-roman">II</span>
+              </button>
+            </div>
+
             <div class="sidebar-partial-divider" aria-hidden="true"></div>
 
             <!-- STREAMS & LAB STUDIOS (DEDUPLICATED) -->
@@ -150,14 +159,6 @@
                 <span class="nav-label">Study Vault</span>
                 <span class="nav-dots" aria-hidden="true"></span>
                 <span class="nav-roman">VI</span>
-              </button>
-            </div>
-
-            <div class="nav-group" data-section="section-slots">
-              <button class="nav-row" onclick="handleNavClick('slots', 'section-slots', this)">
-                <span class="nav-label">Lab Slots</span>
-                <span class="nav-dots" aria-hidden="true"></span>
-                <span class="nav-roman">VII</span>
               </button>
             </div>
 
@@ -315,6 +316,148 @@
 
           <!-- Docking slot where the ONE living WebGL Lumi renders as a 410px top semicircle at scroll=0 -->
           <div class="hero-lumi-dome-anchor" id="heroLumiDomeAnchor"></div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           CHAPTER II (MAIN GOAL): LAB SLOTS — IMMEDIATELY AFTER OVERVIEW
+           ================================================================== -->
+      <section class="chapter slots-chapter slots-main-goal-section" id="section-slots" data-nav="section-slots">
+        <div class="chapter-header reveal-up">
+          <div class="chapter-kicker">
+            <span class="roman-badge main-goal-kicker">★ MAIN GOAL</span>
+            <span class="kicker-sep">/</span>
+            <span>1-HOUR BREAK WORKSTATION FINDER &amp; INSTANT QR PASS</span>
+          </div>
+          <div class="chapter-title-row">
+            <div>
+              <h2 class="chapter-title">Campus Lab Slots &amp; Instant QR Pass</h2>
+              <p class="chapter-desc">
+                Filter open campus workstations with your required software during your free break, lock any seat under your student account, <strong>extend by +1 hour</strong> if needed, and scan the live QR pass at the desk.
+              </p>
+            </div>
+            <div class="chapter-actions">
+              <button type="button" class="btn-outline-pill" onclick="openAccountModal()">
+                <span id="slotsAccountBadge">● Signed in as Rakshan M (1BY25AI042)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="slot-finder-shell main-goal-shell reveal-up">
+          <div class="slot-filters-bar">
+            <div class="sf-group">
+              <label>1. Software Package</label>
+              <div class="sf-pills" id="slotSoftwarePills">
+                <button class="sf-pill active" data-sw="matlab" onclick="filterCampusLabs('matlab', this)">MATLAB R2026b</button>
+                <button class="sf-pill" data-sw="solidworks" onclick="filterCampusLabs('solidworks', this)">SolidWorks 2026</button>
+                <button class="sf-pill" data-sw="cpp" onclick="filterCampusLabs('cpp', this)">C / C++ / Java IDE</button>
+                <button class="sf-pill" data-sw="python" onclick="filterCampusLabs('python', this)">Python + CUDA</button>
+                <button class="sf-pill" data-sw="vivado" onclick="filterCampusLabs('vivado', this)">Xilinx Vivado</button>
+              </div>
+            </div>
+
+            <div class="sf-group">
+              <label>2. Time Slot &amp; Duration</label>
+              <div class="sf-pills" id="slotTimePills">
+                <button class="sf-pill" data-time="1:00 PM – 2:00 PM" onclick="filterSlotTime('1:00 PM – 2:00 PM', this)">1:00 – 2:00 PM</button>
+                <button class="sf-pill active" data-time="2:00 PM – 3:00 PM" onclick="filterSlotTime('2:00 PM – 3:00 PM', this)">2:00 – 3:00 PM ★ Break</button>
+                <button class="sf-pill" data-time="3:00 PM – 4:00 PM" onclick="filterSlotTime('3:00 PM – 4:00 PM', this)">3:00 – 4:00 PM</button>
+                <button type="button" class="sf-pill extend-toggle-pill" id="preExtendToggleBtn" onclick="toggleSlotExtension()">+ Extend 1 Hr (1 Hr → 2 Hrs)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="slot-workspace-grid enlarged-booking-layout">
+            <div class="lab-cards-column compact-labs-col" id="campusLabsList"></div>
+
+            <div class="seat-picker-panel enlarged-seat-panel">
+              <div class="spp-header">
+                <div>
+                  <span class="spp-eyebrow" id="selectedLabBuilding">BSN BLOCK · 3RD FLOOR · 2 MIN WALK</span>
+                  <h3 class="spp-title" id="selectedLabName">AIML &amp; Computation Lab 304</h3>
+                </div>
+                <span class="spp-live-tag">● Live Desk Telemetry</span>
+              </div>
+
+              <div class="spp-legend">
+                <span><i class="dot-free"></i> Ready (Click to Select)</span>
+                <span><i class="dot-selected"></i> Your Hold</span>
+                <span><i class="dot-busy"></i> Occupied</span>
+              </div>
+
+              <div class="seat-matrix large-seat-matrix" id="seatMatrixGrid" role="grid" aria-label="Lab Computer Seats"></div>
+
+              <div class="booking-confirm-bar" id="bookingConfirmBar">
+                <div class="bcb-details">
+                  <div class="bcb-pc" id="bcbSeatLabel">Workstation PC-07 Selected</div>
+                  <div class="bcb-meta" id="bcbMetaLabel">MATLAB R2026b · Today 2:00 PM – 3:00 PM (1 Hr)</div>
+                </div>
+                <div class="bcb-actions">
+                  <button class="btn-reserve-confirm" id="reserveConfirmBtn" onclick="confirmSeatReservation()">
+                    Book Seat &amp; Generate QR Pass →
+                  </button>
+                </div>
+              </div>
+
+              <div class="live-pass-card" id="reservationTicket" hidden>
+                <div class="lpc-top-header">
+                  <h4>Instant Reservation &amp; Live Pass</h4>
+                  <div class="lpc-top-actions">
+                    <button type="button" class="lpc-extend-btn" id="livePassExtendBtn" onclick="extendActiveReservationOneHour()">+ Extend +1 Hr</button>
+                    <span class="lpc-active-pill">● Active Hold</span>
+                  </div>
+                </div>
+
+                <div class="lpc-inner-box">
+                  <div class="lpc-seat-row">
+                    <div>
+                      <div class="lpc-kicker"><span class="lpc-num" id="lpcSeatNumBadge">07</span> LIVE SEAT HOLDING</div>
+                      <div class="lpc-room-headline" id="ticketHeadline">AIML Lab 304 • Seat PC-07 (Row B) • BSN Block, 3rd Floor</div>
+                    </div>
+                    <span class="lpc-time-pill" id="lpcTimeBadge">2:00 PM – 3:00 PM</span>
+                  </div>
+
+                  <div class="lpc-timer-card">
+                    <div class="lpc-ring-wrap">
+                      <svg viewBox="0 0 56 56" class="lpc-ring-svg">
+                        <circle cx="28" cy="28" r="23" class="lpc-ring-bg" />
+                        <circle cx="28" cy="28" r="23" class="lpc-ring-prog" id="lpcRingCircle" />
+                      </svg>
+                      <div class="lpc-ring-txt">
+                        <strong id="lpcCountdownText">09:59</strong>
+                        <small>MIN</small>
+                      </div>
+                    </div>
+                    <div class="lpc-timer-copy">
+                      <div>Check-in within <strong id="lpcCountdownInline">09:59 min</strong> to lock desk</div>
+                      <small id="lpcStudentLine">Booked for Rakshan M (1BY25AI042) · Auto-releases if no check-in in 10 min</small>
+                    </div>
+                  </div>
+
+                  <div class="lpc-qr-card">
+                    <div class="lpc-qr-frame" title="Scan with any phone camera to open live Mobile Desk Pass">
+                      <canvas id="livePassQrCanvas" width="132" height="132"></canvas>
+                    </div>
+                    <div class="lpc-qr-details">
+                      <strong id="lpcQrHeadline">Scan QR at Seat PC-07 to login and unlock</strong>
+                      <div class="lpc-pass-id" id="ticketSubline">Pass ID: SL26-304-PC07 · Instant SSO Auth</div>
+                      <div class="lpc-feature-pills">
+                        <span id="lpcSwReadyPill">✓ MATLAB R2026b Ready</span>
+                        <span>✓ High-Speed LAN</span>
+                        <span>✓ AC Power</span>
+                      </div>
+                      <div class="lpc-eval-links">
+                        <button type="button" onclick="previewMobilePassInModal()">📱 Preview Phone Scan Pass</button>
+                        <button type="button" onclick="openCompilerPage(currentSlotSoftware)">Warm Up in Cloud Compiler ↗</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
         </div>
       </section>
 
@@ -836,148 +979,6 @@
       </section>
 
       <!-- ==================================================================
-           CHAPTER VII: LAB SLOTS — COMPACT ROOM LIST + LARGE LIVE SEAT PICKER,
-           +1 HR EXTEND OPTION & WORKING SCANNABLE QR LIVE PASS
-           ================================================================== -->
-      <section class="chapter slots-chapter" id="section-slots" data-nav="section-slots">
-        <div class="chapter-header reveal-up">
-          <div class="chapter-title-row">
-            <div>
-              <h2 class="chapter-title">Campus Lab Slots &amp; Instant QR Pass</h2>
-              <p class="chapter-desc">
-                Filter open campus workstations with your required software during your free break, lock any seat under your student account, <strong>extend by +1 hour</strong> if needed, and scan the live QR pass at the desk.
-              </p>
-            </div>
-            <div class="chapter-actions">
-              <button type="button" class="btn-outline-pill" onclick="openAccountModal()">
-                <span id="slotsAccountBadge">● Signed in as Rakshan M (1BY25AI042)</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="slot-finder-shell reveal-up">
-          <div class="slot-filters-bar">
-            <div class="sf-group">
-              <label>1. Software Package</label>
-              <div class="sf-pills" id="slotSoftwarePills">
-                <button class="sf-pill active" data-sw="matlab" onclick="filterCampusLabs('matlab', this)">MATLAB R2026b</button>
-                <button class="sf-pill" data-sw="solidworks" onclick="filterCampusLabs('solidworks', this)">SolidWorks 2026</button>
-                <button class="sf-pill" data-sw="cpp" onclick="filterCampusLabs('cpp', this)">C / C++ / Java IDE</button>
-                <button class="sf-pill" data-sw="python" onclick="filterCampusLabs('python', this)">Python + CUDA</button>
-                <button class="sf-pill" data-sw="vivado" onclick="filterCampusLabs('vivado', this)">Xilinx Vivado</button>
-              </div>
-            </div>
-
-            <div class="sf-group">
-              <label>2. Time Slot &amp; Duration</label>
-              <div class="sf-pills" id="slotTimePills">
-                <button class="sf-pill" data-time="1:00 PM – 2:00 PM" onclick="filterSlotTime('1:00 PM – 2:00 PM', this)">1:00 – 2:00 PM</button>
-                <button class="sf-pill active" data-time="2:00 PM – 3:00 PM" onclick="filterSlotTime('2:00 PM – 3:00 PM', this)">2:00 – 3:00 PM ★ Break</button>
-                <button class="sf-pill" data-time="3:00 PM – 4:00 PM" onclick="filterSlotTime('3:00 PM – 4:00 PM', this)">3:00 – 4:00 PM</button>
-                <button type="button" class="sf-pill extend-toggle-pill" id="preExtendToggleBtn" onclick="toggleSlotExtension()">+ Extend 1 Hr (1 Hr → 2 Hrs)</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Compact Lab List on Left (0.62fr) + Larger Interactive Booking & Live QR Pass Panel on Right (1.38fr) -->
-          <div class="slot-workspace-grid enlarged-booking-layout">
-            <div class="lab-cards-column compact-labs-col" id="campusLabsList"></div>
-
-            <div class="seat-picker-panel enlarged-seat-panel">
-              <div class="spp-header">
-                <div>
-                  <span class="spp-eyebrow" id="selectedLabBuilding">BSN BLOCK · 3RD FLOOR · 2 MIN WALK</span>
-                  <h3 class="spp-title" id="selectedLabName">AIML &amp; Computation Lab 304</h3>
-                </div>
-                <span class="spp-live-tag">● Live Desk Telemetry</span>
-              </div>
-
-              <div class="spp-legend">
-                <span><i class="dot-free"></i> Ready (Click to Select)</span>
-                <span><i class="dot-selected"></i> Your Hold</span>
-                <span><i class="dot-busy"></i> Occupied</span>
-              </div>
-
-              <div class="seat-matrix large-seat-matrix" id="seatMatrixGrid" role="grid" aria-label="Lab Computer Seats"></div>
-
-              <div class="booking-confirm-bar" id="bookingConfirmBar">
-                <div class="bcb-details">
-                  <div class="bcb-pc" id="bcbSeatLabel">Workstation PC-07 Selected</div>
-                  <div class="bcb-meta" id="bcbMetaLabel">MATLAB R2026b · Today 2:00 PM – 3:00 PM (1 Hr)</div>
-                </div>
-                <div class="bcb-actions">
-                  <button class="btn-reserve-confirm" id="reserveConfirmBtn" onclick="confirmSeatReservation()">
-                    Book Seat &amp; Generate QR Pass →
-                  </button>
-                </div>
-              </div>
-
-              <!-- INSTANT RESERVATION & SCANNABLE QR LIVE PASS (Matches Reference Card + Working Evaluator QR!) -->
-              <div class="live-pass-card" id="reservationTicket" hidden>
-                <div class="lpc-top-header">
-                  <h4>Instant Reservation &amp; Live Pass</h4>
-                  <div class="lpc-top-actions">
-                    <button type="button" class="lpc-extend-btn" id="livePassExtendBtn" onclick="extendActiveReservationOneHour()">+ Extend +1 Hr</button>
-                    <span class="lpc-active-pill">● Active Hold</span>
-                  </div>
-                </div>
-
-                <div class="lpc-inner-box">
-                  <div class="lpc-seat-row">
-                    <div>
-                      <div class="lpc-kicker"><span class="lpc-num" id="lpcSeatNumBadge">07</span> LIVE SEAT HOLDING</div>
-                      <div class="lpc-room-headline" id="ticketHeadline">AIML Lab 304 • Seat PC-07 (Row B) • BSN Block, 3rd Floor</div>
-                    </div>
-                    <span class="lpc-time-pill" id="lpcTimeBadge">2:00 PM – 3:00 PM</span>
-                  </div>
-
-                  <!-- Countdown Ring Row -->
-                  <div class="lpc-timer-card">
-                    <div class="lpc-ring-wrap">
-                      <svg viewBox="0 0 56 56" class="lpc-ring-svg">
-                        <circle cx="28" cy="28" r="23" class="lpc-ring-bg" />
-                        <circle cx="28" cy="28" r="23" class="lpc-ring-prog" id="lpcRingCircle" />
-                      </svg>
-                      <div class="lpc-ring-txt">
-                        <strong id="lpcCountdownText">09:59</strong>
-                        <small>MIN</small>
-                      </div>
-                    </div>
-                    <div class="lpc-timer-copy">
-                      <div>Check-in within <strong id="lpcCountdownInline">09:59 min</strong> to lock desk</div>
-                      <small id="lpcStudentLine">Booked for Rakshan M (1BY25AI042) · Auto-releases if no check-in in 10 min</small>
-                    </div>
-                  </div>
-
-                  <!-- Real Scannable QR Code Row -->
-                  <div class="lpc-qr-card">
-                    <div class="lpc-qr-frame" title="Scan with any phone camera to open live Mobile Desk Pass">
-                      <canvas id="livePassQrCanvas" width="132" height="132"></canvas>
-                    </div>
-                    <div class="lpc-qr-details">
-                      <strong id="lpcQrHeadline">Scan QR at Seat PC-07 to login and unlock</strong>
-                      <div class="lpc-pass-id" id="ticketSubline">Pass ID: SL26-304-PC07 · Instant SSO Auth</div>
-                      <div class="lpc-feature-pills">
-                        <span id="lpcSwReadyPill">✓ MATLAB R2026b Ready</span>
-                        <span>✓ High-Speed LAN</span>
-                        <span>✓ AC Power</span>
-                      </div>
-                      <div class="lpc-eval-links">
-                        <button type="button" onclick="previewMobilePassInModal()">📱 Preview Phone Scan Pass</button>
-                        <button type="button" onclick="openCompilerPage(currentSlotSoftware)">Warm Up in Cloud Compiler ↗</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================================================================
            CHAPTER VIII: LIQUID LENS NOTES & CONVERSATIONAL LUMI ASSISTANT
            ================================================================== -->
       <section class="chapter ai-orb-chapter" id="section-ai-orb" data-nav="section-ai-orb">
@@ -1106,10 +1107,13 @@
           </div>
         </div>
 
-        <!-- Giant Liquid Glass Lumi Semicircle Dome rises right here with live cursor-tracking eyes! -->
-        <div class="stf-lumi-dome-stage" id="footerLumiStage">
-          <div class="stf-lumi-anchor" id="footerLumiDomeAnchor"></div>
-          <a class="stf-email-badge" href="mailto:hello@shiftlab.edu">HELLO@SHIFTLAB.EDU</a>
+        <!-- The living Liquid Glass Lumi settles here as a full orb. -->
+        <div class="stf-lumi-stage" id="footerLumiStage">
+          <div class="stf-lumi-anchor" id="footerLumiAnchor"></div>
+        </div>
+        <p class="stf-goodbye">Lumi says, “See you in the lab!”</p>
+        <div class="stf-credits">
+          <img src="assets/shiftlab-footer-credit.png" alt="© ShiftLab Hub ’26 · BMSIT&amp;M · Shift By Design" />
         </div>
       </footer>
 
