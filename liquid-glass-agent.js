@@ -180,6 +180,8 @@
     draggingLens: false,
     draggingAnywhere: false,// True when dragging Lumi anywhere on screen to drop & explain!
     circleSearchActive: false,
+    semiMode: "hero",       // "hero" | "footer" | null (Giant Semicircle Dome states)
+    semiAmount: 1.0,        // 0..1 blend into semicircle dome (shifts eyes up & clips floor)
     lensRelX: 0.52,         // Relative [0..1] position inside #manuscriptSurface
     lensRelY: 0.52,
     x: 88,
@@ -220,14 +222,15 @@
     "14 campus PCs are open 2–3 PM in BSN Lab 304!"
   ];
 
-  // Expose helper hooks so Top Omnibox & Manuscript Scan button drive this single living orb!
+  // Expose helper hooks so Top Omnibox, Hero Semicircle & Manuscript Scan button drive this single living orb!
   window.lumiAgentAPI = {
     escortTo: escortAgentToElement,
     speak: speakInBubble,
     scanManuscript: glideLensAcrossManuscript,
     runCommand: handleAssistantCommand,
     openChat: () => toggleLiquidGlassChat(true),
-    circleToSearch: () => triggerFullScreenRippleAndCircleSearch()
+    circleToSearch: () => triggerFullScreenRippleAndCircleSearch(),
+    toggleHeroCards: (forceState = null) => toggleHeroEmergingCards(forceState)
   };
 
   // Compatibility bridge for "✦ Glide Liquid Glass Lens" button in Chapter XI
@@ -248,7 +251,7 @@
       const roomWrap = document.createElement("div");
       roomWrap.className = "lg-agent-room";
       roomWrap.id = "lgAgentRoom";
-      roomWrap.setAttribute("data-home", "true");
+      roomWrap.setAttribute("data-home", "false");
       roomWrap.title = "Lumi's Cozy Study Corner (Click to call Lumi home)";
       roomWrap.innerHTML = `
         <svg class="lg-room-svg" viewBox="0 0 192 124" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -313,9 +316,9 @@
         `<div class="lg-dots" id="lgTypingDots" hidden><span></span><span></span><span></span></div>` +
         `<div class="lg-bubble-text-wrap" id="lgBubbleTextWrap"><span id="lgBubbleText"></span><span class="lg-caret" id="lgBubbleCaret"></span></div>` +
       `</div>` +
-      `<button type="button" class="lg-orb-btn" id="lgOrbBtn" aria-label="Lumi Study Companion" title="Click: Say Hi · Hold Left-Click (0.5s): Circle to Search · Drag onto anything: Explain!">` +
+      `<button type="button" class="lg-orb-btn" id="lgOrbBtn" aria-label="Lumi Study Companion" title="Click: Reveal / Chat · Hold Left-Click (0.5s): Circle to Search · Drag onto anything: Explain!">` +
         `<div class="lg-ball" id="lgBall">` +
-          `<canvas class="lg-glass-canvas" id="lgGlassCanvas" width="160" height="160"></canvas>` +
+          `<canvas class="lg-glass-canvas" id="lgGlassCanvas" width="420" height="420"></canvas>` +
           `<div class="lg-inside">` +
             `<svg class="lg-lit lg-lit-10" viewBox="0 0 90 90" aria-hidden="true"><defs><filter id="lgBlur10"><feGaussianBlur stdDeviation="12"/></filter></defs><circle cx="45" cy="45" r="15" fill="#FFFFFF" opacity="0.68" filter="url(#lgBlur10)"/></svg>` +
             `<svg class="lg-lit lg-lit-12" viewBox="0 0 80 90" aria-hidden="true"><defs><filter id="lgBlur12"><feGaussianBlur stdDeviation="6"/></filter></defs><path d="M36 8 C62 16 72 42 62 72 C67 44 55 22 36 8 Z" fill="#FFFFFF" opacity="0.56" filter="url(#lgBlur12)"/></svg>` +
@@ -501,12 +504,13 @@
     const msRect = msSurf?.getBoundingClientRect();
     const overManuscript = msRect && cx >= msRect.left && cx <= msRect.right && cy >= msRect.top && cy <= msRect.bottom;
 
-    // 1. Exact Underlying Surface Background
-    ctx.fillStyle = compilerOpen ? "#111622" : (overManuscript ? "#FCFBF7" : "#F5F4EE");
+    // 1. Exact Underlying Surface Background (Warm terracotta in Final Footer, Alabaster in Hero/Hub!)
+    const inFooterDome = agent.semiMode === "footer";
+    ctx.fillStyle = compilerOpen ? "#111622" : (inFooterDome ? "#CE734F" : (overManuscript ? "#FCFBF7" : "#F5F4EE"));
     ctx.fillRect(0, 0, WIN_CSS, WIN_CSS);
 
-    // Subtle micro-grid dots when outside manuscript
-    if (!overManuscript) {
+    // Subtle micro-grid dots when outside manuscript & footer
+    if (!overManuscript && !inFooterDome) {
       ctx.fillStyle = compilerOpen ? "rgba(130, 175, 255, 0.22)" : "rgba(20, 20, 19, 0.10)";
       const ox = -((winLeft % 26) + 26) % 26;
       const oy = -((winTop % 26) + 26) % 26;
@@ -517,8 +521,8 @@
       }
     }
 
-    // 2. If resting in armchair, draw warm lamp glow & chair lines behind sphere
-    if (agent.mode === "home" && !compilerOpen) {
+    // 2. If resting in armchair (not morphed into Hero/Footer semicircle), draw warm lamp glow & chair lines behind sphere
+    if (agent.mode === "home" && !agent.semiMode && !compilerOpen) {
       const grad = ctx.createRadialGradient(148, 84, 5, 148, 84, 95);
       grad.addColorStop(0, "rgba(255, 205, 75, 0.55)");
       grad.addColorStop(1, "rgba(255, 205, 75, 0)");
@@ -785,9 +789,43 @@
   // ------------------------------------------------------------------------
   // INTERACTIONS, ESCORT & AI COMMANDS
   // ------------------------------------------------------------------------
+  function toggleHeroEmergingCards(forceState = null) {
+    const wrap = document.getElementById("heroEmergingCards");
+    const pill = document.getElementById("heroClickLumiPill");
+    if (!wrap) return;
+    const nextOpen = forceState !== null ? forceState : !wrap.classList.contains("open");
+    wrap.classList.toggle("open", nextOpen);
+    if (pill) {
+      pill.textContent = nextOpen ? "✕ Hide workspace modules" : "Click Lumi to reveal workspace";
+    }
+    if (nextOpen) {
+      const rPx = 60 * agent.scale;
+      spawnCelebrationBurst(agent.x + rPx, agent.y + rPx * 0.45, 10, 16);
+      triggerCausticWave();
+      agent.happySquintUntil = performance.now() + 1000;
+      agent.wobble = 0.85;
+    }
+  }
+
   function onOrbClicked() {
     if (agent.draggingLens) return;
     const rPx = 60 * agent.scale;
+
+    // 1. In Giant Top Hero Semicircle Mode -> Emerge floating overview cards from inside Lumi!
+    if (agent.semiMode === "hero") {
+      toggleHeroEmergingCards();
+      return;
+    }
+
+    // 2. In Giant Final Footer Semicircle Mode -> Open conversational Lumi chat!
+    if (agent.semiMode === "footer") {
+      spawnCelebrationBurst(agent.x + rPx, agent.y + rPx * 0.45, 9, 14);
+      agent.happySquintUntil = performance.now() + 1000;
+      triggerCausticWave();
+      toggleLiquidGlassChat(true);
+      return;
+    }
+
     spawnCelebrationBurst(agent.x + rPx, agent.y + rPx);
     agent.vy -= 4.8;
     agent.squishX = 0.14;
@@ -870,60 +908,68 @@
     appendCapsuleMessage("user", q.replace(/</g, "&lt;"));
     const low = q.toLowerCase();
 
-    // 1. C / C++ / Java / HTML / MATLAB Compilers
-    if (low.includes("c++") || low.includes("cpp")) {
-      appendCapsuleMessage("ai", "Opening the zero-install <strong>C++23 STL Cloud Compiler</strong>!");
-      window.openCompilerPage?.("cpp");
-      return;
-    }
-    if (low.includes("java")) {
-      appendCapsuleMessage("ai", "Launching the <strong>Java 25 OOP & Multithreading Cloud IDE</strong>!");
-      window.openCompilerPage?.("java");
-      return;
-    }
-    if (low.includes("html") || low.includes("css") || low.includes("web")) {
-      appendCapsuleMessage("ai", "Opening the <strong>Live HTML5 / CSS3 / JS Split-Screen Preview Sandbox</strong>!");
-      window.openCompilerPage?.("html");
-      return;
-    }
-    if (/\bc\b/.test(low) || low.includes("gcc") || low.includes("pointer")) {
-      appendCapsuleMessage("ai", "Opening the <strong>C (GCC 14) Pointers & Linked List Cloud Compiler</strong>!");
-      window.openCompilerPage?.("c");
-      return;
+    const isExplicitNav = /^(open|launch|go to|take me|show|book|reserve|run)\b/i.test(low);
+
+    if (isExplicitNav) {
+      if (low.includes("c++") || low.includes("cpp")) {
+        appendCapsuleMessage("ai", "Opening the live <strong>C++23 Compiler</strong>!");
+        window.openCompilerPage?.("cpp");
+        return;
+      }
+      if (low.includes("java")) {
+        appendCapsuleMessage("ai", "Launching the live <strong>Java 25 Compiler</strong>!");
+        window.openCompilerPage?.("java");
+        return;
+      }
+      if (low.includes("python")) {
+        appendCapsuleMessage("ai", "Launching the live <strong>Python 3.12 Compiler</strong>!");
+        window.openCompilerPage?.("python");
+        return;
+      }
+      if (low.includes("sql") || low.includes("dbms")) {
+        appendCapsuleMessage("ai", "Opening the live <strong>SQL Relational Engine</strong>!");
+        window.openCompilerPage?.("sql");
+        return;
+      }
+      if (low.includes("html") || low.includes("css") || low.includes("web")) {
+        appendCapsuleMessage("ai", "Opening the live <strong>HTML5 / CSS3 / JS Preview Sandbox</strong>!");
+        window.openCompilerPage?.("html");
+        return;
+      }
+      if (/\bc\b/.test(low) || low.includes("gcc")) {
+        appendCapsuleMessage("ai", "Opening the live <strong>C (GCC 14) Compiler</strong>!");
+        window.openCompilerPage?.("c");
+        return;
+      }
+      if (low.includes("caed") || low.includes("solidworks") || low.includes("draw")) {
+        appendCapsuleMessage("ai", "Flying you to the <strong>CAED 2D XY Drafting Sheet</strong>!");
+        escortAgentToElement("#section-solidworks", "Draw 1st-angle lines & polygons live—or launch Chili3D!");
+        return;
+      }
+      if (low.includes("anatomy") || low.includes("biology") || low.includes("human") || low.includes("body")) {
+        appendCapsuleMessage("ai", "Flying you to the <strong>Full-Body Human 3D Anatomy Studio</strong>!");
+        escortAgentToElement("#anatomyStudio", "Switch Full Body, Thorax, or Head & Neck—or click any organ!");
+        return;
+      }
+      if (low.includes("phys") || low.includes("optics") || low.includes("chem") || low.includes("titration")) {
+        appendCapsuleMessage("ai", "Gliding to <strong>1st-Year Physics &amp; Chemistry Virtual Labs</strong>!");
+        escortAgentToElement("#section-sci-labs", "Record trial readings or launch full PhET / vlab.co.in simulators!");
+        return;
+      }
+      if (low.includes("book") || low.includes("reserve") || low.includes("slot") || low.includes("pc")) {
+        window.prefillSlotAndScroll?.("matlab");
+        appendCapsuleMessage("ai", "Filtered open campus workstations! Pick a seat, extend +1 Hr if needed, and scan the QR pass.");
+        escortAgentToElement("#reserveConfirmBtn", "Click here to lock your desk & generate a scannable QR pass!");
+        return;
+      }
     }
 
-    // 2. 3D Z-Anatomy Dissection Studio
-    // 2. Full-Body 3D Anatomy Studio
-    if (low.includes("anatomy") || low.includes("biology") || low.includes("human") || low.includes("body") || low.includes("muscle") || low.includes("artery") || low.includes("heart") || low.includes("organ") || low.includes("bone") || low.includes("liver") || low.includes("lung") || low.includes("kidney")) {
-      appendCapsuleMessage("ai", "Flying you to the <strong>Complete Full-Body Human 3D Anatomy Atlas</strong>!");
-      escortAgentToElement("#anatomyStudio", "Switch Full Body, Thorax & Viscera, or Head & Neck—or ask me about any organ below!");
-      return;
-    }
-
-    // 3. Physics & Chemistry Virtual Simulators
-    if (low.includes("phys") || low.includes("optics") || low.includes("chem") || low.includes("titration") || low.includes("ph")) {
-      appendCapsuleMessage("ai", "Gliding to the <strong>Virtual Physics Ray-Optics & Chemistry Titration Simulators</strong>!");
-      escortAgentToElement("#section-sci-labs", "Adjust lens focal length on the left, or drip NaOH from the burette on the right!");
-      return;
-    }
-
-    // 4. Book 1-Hour Campus Lab PC
-    if (low.includes("book") || low.includes("reserve") || low.includes("slot") || low.includes("pc") || low.includes("2 pm") || low.includes("2–3")) {
-      window.prefillSlotAndScroll?.("matlab");
-      appendCapsuleMessage("ai", "Filtered open campus PCs for your <strong>2:00 – 3:00 PM break</strong>! Click <strong>Reserve 1-Hr Slot →</strong>.");
-      escortAgentToElement("#reserveConfirmBtn", "14 PCs free in BSN Block Lab 304—click here to lock PC-07!");
-      return;
-    }
-
-    // 5. General Viva / Exam Q&A
-    const thinking = appendCapsuleMessage("ai", "<em>Thinking...</em>");
-    const ansHtml = typeof window.generateSmartExamAnswer === "function"
-      ? window.generateSmartExamAnswer(q)
-      : "I'm Lumi! I can launch C, C++, Java, HTML, MATLAB, SolidWorks, Physics, Chemistry, or Full-Body Human Anatomy—just tell me what you're studying!";
-    setTimeout(() => {
-      thinking.innerHTML = ansHtml;
-      speakInBubble("Answered in Lumi chat! ✨");
-    }, 280);
+    // Natural Conversational + Study Q&A (Handles "hi", casual chat, math, code & viva effortlessly!)
+    const thinking = appendCapsuleMessage("ai", "<em>Typing...</em>");
+    const ansHtml = typeof window.askLumiConversationalBrain === "function"
+      ? await window.askLumiConversationalBrain(q)
+      : (typeof window.generateSmartExamAnswer === "function" ? window.generateSmartExamAnswer(q) : "Hey! I'm Lumi—how can I help?");
+    thinking.innerHTML = ansHtml;
   }
 
   // ------------------------------------------------------------------------
@@ -1253,6 +1299,14 @@
       title = `MATLAB 3D Radial Wave Mesh (ω = ${om}, ζ = ${ze})`;
       explanationHtml = `<strong>3D Surface Equation:</strong> Plots <code>Z = cos(ω·R) .* exp(-ζ·R)</code> across a 2D <code>meshgrid(X, Y)</code> where <code>R = sqrt(X.^2 + Y.^2)</code>.<br/>• Increasing <strong>ω (${om})</strong> packs more concentric wave crests; increasing <strong>ζ (${ze})</strong> damps outer amplitude exponentially.<br/>• <strong>Exam Viva Tip:</strong> Use <code>surf(X,Y,Z); shading interp; colorbar;</code> for smooth interpolated surface plots!`;
       actionBtn = { label: "▶ Run in Free MATLAB Compiler", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.openCompilerPage?.("matlab"); } };
+    } else if (hitCanvas?.id === "caedDraftingCanvas") {
+      title = "CAED 2D Orthographic XY Projection Sheet";
+      explanationHtml = `<strong>BIS 1st-Angle Projection Sheet:</strong><br/>• <strong>Front View (VP)</strong> sits above the horizontal <code>X — Y</code> reference line; <strong>Top View (HP)</strong> sits below <code>X — Y</code>.<br/>• True inclination with HP (<code>θ</code>) projects above XY; true inclination with VP (<code>φ</code>) projects below XY.<br/>• Use the toolbar to draw visible thick edges, thin projectors, polygons, or open <strong>Chili3D</strong> for 3D modeling!`;
+      actionBtn = { label: "📐 Launch Chili3D 3D CAD ↗", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.open("https://chili3d.com/", "_blank", "noopener"); } };
+    } else if (hitCanvas?.id === "livePassQrCanvas") {
+      title = "Verified Campus Lab QR Unlock Pass";
+      explanationHtml = `<strong>ISO/IEC 18004 Scannable Desk Pass:</strong><br/>• Point your smartphone camera directly at this QR code to open the live mobile verification &amp; desk check-in pass!<br/>• Need extra time? Click <strong>+ Extend +1 Hr</strong> right above the pass.`;
+      actionBtn = { label: "📱 Preview Mobile Pass", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.previewMobilePassInModal?.(); } };
     } else if (hitCanvas?.id === "solidworksCanvas") {
       const ex = typeof cadState === "object" ? Math.round(cadState.explode * 100) : 22;
       const rad = typeof cadState === "object" ? cadState.outerR * 2 : 120;
@@ -1637,13 +1691,52 @@
   }
 
   // ------------------------------------------------------------------------
-  // MAIN 60FPS LOOP
+  // MAIN 60FPS LOOP (ONE LIVING WEBGL LUMI ACROSS HERO SEMICIRCLE, SIDEBAR
+  // ARMCHAIR, 122PX MANUSCRIPT LENS, AND TERRACOTTA FOOTER SEMICIRCLE!)
   // ------------------------------------------------------------------------
   function tickAgent(now) {
     const seat = document.getElementById("lgRoomSeat");
+    const roomWrap = document.getElementById("lgAgentRoom");
     const compilerOpen = !document.getElementById("compilerPage")?.hasAttribute("hidden");
     const msSurface = document.getElementById("manuscriptSurface");
     const searchBox = document.getElementById("topAiOmniboxForm");
+    const heroSection = document.getElementById("section-hero");
+    const footerSection = document.getElementById("shiftlabFinalFooter");
+    const heroPill = document.getElementById("heroClickLumiPill");
+
+    // Compute Cozy Sidebar Armchair Home Target
+    let homeScale = 0.54;
+    let homeX = window.innerWidth - 88;
+    let homeY = window.innerHeight - 98;
+    const seatRect = seat?.getBoundingClientRect();
+    if (seatRect && seatRect.width > 10 && window.innerWidth > 780) {
+      const rHome = 60 * homeScale;
+      homeX = seatRect.left + seatRect.width * 0.5 - rHome;
+      homeY = seatRect.top + seatRect.height * 0.5 - rHome - 2;
+    } else {
+      homeScale = 0.56;
+    }
+
+    // Reset escort mode back to home morph once user scrolls back to very top or down into footer
+    const footerRect = footerSection?.getBoundingClientRect();
+    const heroRect = heroSection?.getBoundingClientRect();
+    const footerScrollAmt = (!compilerOpen && footerRect)
+      ? Math.max(0, Math.min(1, (window.innerHeight - 70 - footerRect.top) / 230))
+      : 0;
+    const heroScrollProgress = Math.max(0, Math.min(1, window.scrollY / 270));
+
+    if (window.scrollY > 185) {
+      const emWrap = document.getElementById("heroEmergingCards");
+      if (emWrap?.classList.contains("open")) toggleHeroEmergingCards(false);
+    }
+    if (heroPill) {
+      heroPill.style.opacity = String(Math.max(0, 1 - heroScrollProgress * 2.2).toFixed(2));
+      heroPill.style.pointerEvents = heroScrollProgress < 0.42 ? "auto" : "none";
+    }
+
+    let clipFloorY = null;
+    let targetSemiAmt = 0;
+    agent.semiMode = null;
 
     if (agent.draggingAnywhere) {
       // Keep Lumi locked 1:1 to cursor during drag-to-explain!
@@ -1663,13 +1756,50 @@
       const cy = sr.top + sr.height * 0.5;
       const rx = sr.width * 0.5 + rPx * 0.72;
       const ry = sr.height * 0.5 + rPx * 0.65;
-      // Superellipse (rounded-stadium) perimeter path hugging the white search bar cleanly!
       const ca = Math.cos(agent.searchOrbitT);
       const sa = Math.sin(agent.searchOrbitT);
       const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.62);
       const sy = Math.sign(sa) * Math.pow(Math.abs(sa), 0.62);
       agent.targetX = cx + sx * rx - rPx;
       agent.targetY = cy + sy * ry - rPx;
+    } else if (footerScrollAmt > 0.03 && footerRect && !agent.inLensSection) {
+      // GIANT LIQUID GLASS SEMICIRCLE DOME IN FINAL TERRACOTTA FOOTER (CURSOR-TRACKING EYES!)
+      const eFoot = footerScrollAmt * footerScrollAmt * (3 - 2 * footerScrollAmt);
+      const footScale = Math.min(3.85, Math.max(2.55, (footerRect.width * 0.42) / 120));
+      const footDiam = 120 * footScale;
+      const footX = footerRect.left + footerRect.width * 0.5 - footDiam * 0.5;
+      const footY = footerRect.bottom - footDiam * 0.51;
+
+      agent.targetScale = homeScale + (footScale - homeScale) * eFoot;
+      agent.targetX = homeX + (footX - homeX) * eFoot;
+      agent.targetY = homeY + (footY - homeY) * eFoot;
+
+      clipFloorY = footerRect.bottom;
+      targetSemiAmt = eFoot;
+      if (eFoot > 0.35) {
+        agent.semiMode = "footer";
+        roomWrap?.setAttribute("data-home", "false");
+      }
+    } else if (heroScrollProgress < 0.99 && heroRect && agent.mode !== "escort") {
+      // GIANT LIQUID GLASS SEMICIRCLE AT BOTTOM OF UNIFIED HERO -> MORPHS TO SIDEBAR CHAIR ON SCROLL!
+      const eHero = heroScrollProgress * heroScrollProgress * (3 - 2 * heroScrollProgress);
+      const heroScale = Math.min(3.45, Math.max(2.35, (heroRect.width * 0.38) / 120));
+      const heroDiam = 120 * heroScale;
+      const heroX = heroRect.left + heroRect.width * 0.5 - heroDiam * 0.5;
+      const heroY = heroRect.bottom - heroDiam * 0.50; // Exact top half (50%) rises above hero floor!
+
+      agent.targetScale = heroScale + (homeScale - heroScale) * eHero;
+      agent.targetX = heroX + (homeX - heroX) * eHero;
+      agent.targetY = heroY + (homeY - heroY) * eHero;
+
+      clipFloorY = heroRect.bottom;
+      targetSemiAmt = 1 - eHero;
+      if (eHero < 0.62) {
+        agent.semiMode = "hero";
+        roomWrap?.setAttribute("data-home", "false");
+      } else {
+        roomWrap?.setAttribute("data-home", "true");
+      }
     } else if (agent.inLensSection && msSurface) {
       // TAKE OVER MANUSCRIPT AT FULL 122PX SIZE!
       const mr = msSurface.getBoundingClientRect();
@@ -1677,39 +1807,38 @@
       const rPx = 60 * agent.scale;
       agent.targetX = mr.left + mr.width * agent.lensRelX - rPx;
       agent.targetY = mr.top + mr.height * agent.lensRelY - rPx;
+      roomWrap?.setAttribute("data-home", "false");
     } else if (agent.mode === "home") {
-      const seatRect = seat?.getBoundingClientRect();
-      if (seatRect && seatRect.width > 10 && window.innerWidth > 780) {
-        agent.targetScale = 0.54;
-        const rPx = 60 * 0.54;
-        agent.targetX = seatRect.left + seatRect.width * 0.5 - rPx;
-        agent.targetY = seatRect.top + seatRect.height * 0.5 - rPx - 2;
-      } else {
-        agent.targetScale = 0.56;
-        agent.targetX = window.innerWidth - 88;
-        agent.targetY = window.innerHeight - 98;
-      }
+      agent.targetScale = homeScale;
+      agent.targetX = homeX;
+      agent.targetY = homeY;
+      roomWrap?.setAttribute("data-home", "true");
     }
 
-    // Smooth spring physics (snappier when tracking cursor inside Manuscript Lens; 1:1 locked when dragging!)
+    // Smooth spring physics (snappier during Hero/Footer semicircle scroll morph so floor alignment stays tight!)
     if (!agent.draggingAnywhere) {
-      const stiff = agent.inLensSection ? 0.22 : (agent.mode === "home" ? 0.16 : 0.09);
-      const damp = agent.inLensSection ? 0.68 : 0.75;
+      const morphingDome = targetSemiAmt > 0.02;
+      const stiff = morphingDome ? 0.28 : (agent.inLensSection ? 0.22 : (agent.mode === "home" ? 0.16 : 0.09));
+      const damp = morphingDome ? 0.62 : (agent.inLensSection ? 0.68 : 0.75);
       agent.vx = (agent.vx + (agent.targetX - agent.x) * stiff) * damp;
       agent.vy = (agent.vy + (agent.targetY - agent.y) * stiff) * damp;
       agent.x += agent.vx;
       agent.y += agent.vy;
     }
-    agent.scale += (agent.targetScale - agent.scale) * 0.14;
+    const scaleLerp = targetSemiAmt > 0.02 ? 0.24 : 0.14;
+    agent.scale += (agent.targetScale - agent.scale) * scaleLerp;
+    agent.semiAmount += (targetSemiAmt - agent.semiAmount) * 0.22;
 
     const targetLensBlend = (agent.draggingAnywhere || (agent.inLensSection && !compilerOpen)) ? 1.0 : 0.28;
     agent.lensBlend += (targetLensBlend - agent.lensBlend) * 0.12;
 
     const speed = Math.hypot(agent.vx, agent.vy);
-    const targetSqX = Math.max(-0.11, Math.min(0.13, (Math.abs(agent.vx) - Math.abs(agent.vy)) * 0.009));
+    const sqSuppress = 1 - agent.semiAmount * 0.75; // Keep semicircle dome crisp & spherical
+    const targetSqX = Math.max(-0.11, Math.min(0.13, (Math.abs(agent.vx) - Math.abs(agent.vy)) * 0.009)) * sqSuppress;
     agent.squishX += (targetSqX - agent.squishX) * 0.18;
     agent.squishY += (-targetSqX - agent.squishY) * 0.18;
-    agent.wobble = Math.max(0.18, agent.wobble * 0.93 + Math.min(0.7, speed * 0.025));
+    const maxWob = agent.semiAmount > 0.4 ? 0.28 : 0.7;
+    agent.wobble = Math.max(0.14, agent.wobble * 0.93 + Math.min(maxWob, speed * 0.02));
 
     if (!agent.waveActive && Math.sin(now * 0.00065) > 0.996) triggerCausticWave();
     if (agent.waveActive) {
@@ -1721,9 +1850,24 @@
     if (greeter) {
       greeter.style.setProperty("--k", agent.scale.toFixed(3));
       greeter.style.transform = `translate3d(${agent.x.toFixed(1)}px, ${agent.y.toFixed(1)}px, 0)`;
+
+      if (agent.semiAmount > 0.22) {
+        greeter.setAttribute("data-semi-mode", "true");
+      } else {
+        greeter.removeAttribute("data-semi-mode");
+      }
+
+      // Exact Sub-Pixel Floor Clipping: ZERO bottom half protrudes below Hero or Footer floor!
+      const boxH = 120 * agent.scale;
+      if (clipFloorY !== null && (agent.y + boxH + 42 * agent.scale) > clipFloorY) {
+        const bottomInsetPx = (agent.y + boxH) - clipFloorY;
+        greeter.style.clipPath = `inset(-220px -220px ${bottomInsetPx.toFixed(1)}px -220px)`;
+      } else {
+        greeter.style.clipPath = "none";
+      }
     }
 
-    // Expressive Pill Eyes (slightly softened opacity during active text magnification so words read cleanly!)
+    // Expressive Cursor-Tracking Eyes (Raised cleanly into upper dome during Hero & Footer Semicircle states!)
     const face = document.getElementById("lgFaceSvg");
     const eyesNormal = document.getElementById("lgEyesNormal");
     const eyesHappy = document.getElementById("lgEyesHappy");
@@ -1736,11 +1880,15 @@
         focusX = sr.left + sr.width * 0.45;
         focusY = sr.top + sr.height * 0.4;
       }
-      const lookDx = Math.max(-1, Math.min(1, (focusX - (agent.x + rPx)) / 220));
-      const lookDy = Math.max(-1, Math.min(1, (focusY - (agent.y + rPx)) / 220));
-      const breatheY = Math.sin(now * 0.0032) * 1.2;
+      const eyeWorldY = agent.y + rPx - (17 * agent.semiAmount * agent.scale);
+      const lookDx = Math.max(-1, Math.min(1, (focusX - (agent.x + rPx)) / 240));
+      const lookDy = Math.max(-1, Math.min(1, (focusY - eyeWorldY) / 210));
+      const breatheY = Math.sin(now * 0.0032) * 1.1;
+      const domeEyeLift = -16.5 * agent.semiAmount;
+      const trackRangeX = 7.5 + 5.5 * agent.semiAmount;
+      const trackRangeY = 5.5 + 2.8 * agent.semiAmount;
 
-      face.style.opacity = (agent.inLensSection && speed > 0.8) ? "0.72" : "0.96";
+      face.style.opacity = (agent.inLensSection && speed > 0.8) ? "0.72" : "0.97";
 
       if (now < agent.happySquintUntil) {
         eyesNormal.style.display = "none";
@@ -1754,13 +1902,13 @@
         }
         eyesNormal.setAttribute("transform", `scale(1, ${now < agent.blinkUntil ? 0.12 : 1.0})`);
       }
-      face.style.transform = `translate(${(lookDx * 7.5).toFixed(1)}px, ${(lookDy * 6.0 + breatheY).toFixed(1)}px)`;
+      face.style.transform = `translate(${(lookDx * trackRangeX).toFixed(1)}px, ${(domeEyeLift + lookDy * trackRangeY + breatheY).toFixed(1)}px)`;
     }
 
-    // Render WebGL Liquid Glass Shader with live word-level DOM snapshot!
+    // Render 420x420 Retina HD WebGL Liquid Glass Shader!
     if (gl && glProg) {
       updateBackdropSnapshot();
-      gl.viewport(0, 0, 160, 160);
+      gl.viewport(0, 0, 420, 420);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
@@ -1787,22 +1935,29 @@
     mountAgentDOM();
     initWebGLGlass();
 
-    const seat = document.getElementById("lgRoomSeat");
-    if (seat) {
-      const r = seat.getBoundingClientRect();
-      if (r.width > 0) {
-        const rPx = 60 * 0.54;
-        agent.x = r.left + r.width * 0.5 - rPx;
-        agent.y = r.top + r.height * 0.5 - rPx;
+    // Start directly as the Giant Hero Semicircle if loaded at top of page!
+    const heroEl = document.getElementById("section-hero");
+    if (heroEl && window.scrollY < 40) {
+      const hr = heroEl.getBoundingClientRect();
+      const initScale = Math.min(3.45, Math.max(2.35, (hr.width * 0.38) / 120));
+      const diam = 120 * initScale;
+      agent.scale = agent.targetScale = initScale;
+      agent.x = agent.targetX = hr.left + hr.width * 0.5 - diam * 0.5;
+      agent.y = agent.targetY = hr.bottom - diam * 0.50;
+      agent.semiMode = "hero";
+      agent.semiAmount = 1.0;
+    } else {
+      const seat = document.getElementById("lgRoomSeat");
+      if (seat) {
+        const r = seat.getBoundingClientRect();
+        if (r.width > 0) {
+          const rPx = 60 * 0.54;
+          agent.x = r.left + r.width * 0.5 - rPx;
+          agent.y = r.top + r.height * 0.5 - rPx;
+        }
       }
     }
 
     requestAnimationFrame(tickAgent);
-
-    setTimeout(() => {
-      const hr = new Date().getHours();
-      const salutation = hr < 12 ? "Good morning!" : (hr < 17 ? "Good afternoon!" : "Good evening!");
-      speakInBubble(`${salutation} I'm Lumi.\nClick me or '✦ Ask Lumi' to explore!`);
-    }, 900);
   });
 })();
