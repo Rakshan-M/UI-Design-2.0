@@ -1685,7 +1685,7 @@ body::before {
   width: 100vw;
   height: 100vh;
   pointer-events: none;
-  z-index: 175;
+  z-index: 236;
 }
 
 .lg-agent-room {
@@ -1742,9 +1742,13 @@ body::before {
   left: 0;
   width: calc(120px * var(--k));
   height: calc(120px * var(--k));
-  z-index: 185;
+  z-index: 232;
   pointer-events: none;
   will-change: transform;
+}
+.lg-greeter[data-cts-active="true"] .lg-orb-btn,
+.lg-greeter[data-cts-active="true"] .lg-ask-trigger {
+  pointer-events: none;
 }
 
 .lg-orb-btn {
@@ -1967,4 +1971,290 @@ body::before {
   .editions-sidebar { position: relative; height: auto; padding: 80px 20px 12px; }
   .exam-urgency-pill, .lg-agent-room { display: none; }
   .resources-grid { grid-template-columns: 1fr; }
+}
+
+
+/* ==========================================================================
+   LUMI CIRCLE-TO-SEARCH (0.5S HOLD FULL-SCREEN RIPPLE + LIGHTEST LUMI WASH)
+   & DRAG-LUMI-ONTO-ANYTHING INSTANT EXPLAINER
+   ========================================================================== */
+
+/* Hold-charge ring around Lumi while left-click is held (0 -> 0.48s) */
+.lg-orb-btn.holding-charge .lg-ball {
+  animation: lumiHoldPulse 480ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+@keyframes lumiHoldPulse {
+  0%   { filter: brightness(1.0); }
+  65%  { filter: brightness(1.18) drop-shadow(0 0 18px rgba(255, 162, 96, 0.85)); }
+  100% { filter: brightness(1.32) drop-shadow(0 0 28px rgba(234, 86, 46, 0.95)); }
+}
+
+/* 0.5-Second Full-Screen Expanding Lumi Ripple Wave */
+.lumi-fullscreen-ripple {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 235;
+  overflow: hidden;
+}
+.lumi-ripple-ring {
+  position: absolute;
+  left: var(--rx, 50vw);
+  top: var(--ry, 50vh);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.2);
+  background: radial-gradient(
+    circle,
+    rgba(255, 244, 190, 0.12) 0%,
+    rgba(255, 184, 132, 0.34) 48%,
+    rgba(234, 86, 46, 0.48) 68%,
+    rgba(245, 168, 218, 0.38) 84%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  box-shadow:
+    0 0 50px rgba(234, 86, 46, 0.45),
+    inset 0 0 30px rgba(255, 236, 160, 0.65);
+  animation: lumiScreenRipple 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes lumiScreenRipple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.3);
+    opacity: 0.96;
+  }
+  75% {
+    opacity: 0.82;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(145);
+    opacity: 0;
+  }
+}
+
+/* Lightest Shade of Lumi — Full-Screen Circle-to-Search Mode Overlay */
+.lumi-cts-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 230;
+  /* Lightest luminous warm peach-gold-blush Lumi tint across the entire screen */
+  background:
+    radial-gradient(circle at 20% 15%, rgba(255, 224, 198, 0.36), transparent 55%),
+    radial-gradient(circle at 82% 85%, rgba(249, 206, 232, 0.34), transparent 55%),
+    rgba(255, 237, 222, 0.32);
+  box-shadow:
+    inset 0 0 76px rgba(234, 86, 46, 0.22),
+    inset 0 0 22px rgba(255, 196, 136, 0.34),
+    inset 0 0 0 2.5px rgba(234, 86, 46, 0.28);
+  animation: lumiTintFadeIn 280ms ease-out;
+  user-select: none;
+}
+
+@keyframes lumiTintFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.lumi-cts-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+/* Floating Top-Center Circle-to-Search Banner Pill */
+.lumi-cts-banner {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px 9px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(234, 86, 46, 0.28);
+  box-shadow: 0 14px 36px rgba(234, 86, 46, 0.18), 0 2px 8px rgba(20, 20, 19, 0.06);
+  font-size: 0.81rem;
+  font-weight: 700;
+  color: #141413;
+  animation: ctsBannerDrop 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes ctsBannerDrop {
+  from { opacity: 0; transform: translate(-50%, -14px) scale(0.95); }
+  to   { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.cts-orb-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #FFF4A8, #EA562E);
+  box-shadow: 0 0 10px rgba(234, 86, 46, 0.7);
+}
+.cts-exit-btn {
+  border: none;
+  background: #F4F2EC;
+  color: #141413;
+  font-family: inherit;
+  font-size: 0.73rem;
+  font-weight: 800;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.cts-exit-btn:hover {
+  background: #EA562E;
+  color: #FFFFFF;
+}
+
+/* Drag-Lumi-Onto-Element Hover Highlight Halo */
+[data-lumi-drop-hover="true"] {
+  outline: 2.5px dashed rgba(234, 86, 46, 0.75) !important;
+  outline-offset: 4px !important;
+  box-shadow: 0 0 0 6px rgba(255, 214, 184, 0.38) !important;
+  border-radius: 12px;
+  transition: outline 120ms ease, box-shadow 120ms ease;
+}
+
+/* Floating Lumi Visual Search & Drag-Explain Result Card */
+.lumi-explain-popover {
+  position: fixed;
+  z-index: 240;
+  width: min(390px, calc(100vw - 32px));
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1.5px solid rgba(234, 86, 46, 0.28);
+  border-radius: 22px;
+  padding: 16px 18px;
+  box-shadow:
+    0 26px 60px rgba(20, 20, 19, 0.16),
+    0 8px 24px rgba(234, 86, 46, 0.14),
+    inset 0 1px 0 #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: lgCapsuleOpen 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.lep-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lep-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.67rem;
+  font-weight: 800;
+  color: #C24114;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.lep-close {
+  border: none;
+  background: #F3F2EC;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-weight: 800;
+  color: #52524C;
+  cursor: pointer;
+}
+.lep-close:hover { background: #E5E3DA; color: #141413; }
+
+.lep-target-chip {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #141413;
+  background: #FAF7F2;
+  border: 1px solid rgba(234, 86, 46, 0.18);
+  padding: 7px 11px;
+  border-radius: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lep-body {
+  font-size: 0.82rem;
+  line-height: 1.56;
+  color: #262623;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.lep-body code {
+  font-family: 'JetBrains Mono', monospace;
+  background: #F3F2EC;
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  font-size: 0.76rem;
+}
+
+.lep-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+.lep-btn {
+  border: 1px solid rgba(20, 20, 19, 0.11);
+  background: #FAF9F5;
+  color: #141413;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+.lep-btn:hover {
+  background: #EFECE3;
+}
+.lep-btn.primary {
+  background: #141413;
+  border-color: #141413;
+  color: #FFFFFF;
+}
+.lep-btn.primary:hover {
+  background: #EA562E;
+  border-color: #EA562E;
+}
+
+.lep-followup-form {
+  display: flex;
+  gap: 6px;
+  padding: 3px 3px 3px 11px;
+  border-radius: 999px;
+  background: #F6F5EF;
+  border: 1px solid rgba(20, 20, 19, 0.09);
+}
+.lep-followup-form input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-family: inherit;
+  font-size: 0.77rem;
+  color: #141413;
+}
+.lep-followup-form button {
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  border: none;
+  background: #EA562E;
+  color: #FFFFFF;
+  font-weight: 800;
+  cursor: pointer;
 }

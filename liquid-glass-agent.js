@@ -178,6 +178,8 @@
     searchingBar: false,    // True when user focuses/types in top white search bar!
     searchOrbitT: 0,        // Continuous perimeter parameter [0..2π] around search bar
     draggingLens: false,
+    draggingAnywhere: false,// True when dragging Lumi anywhere on screen to drop & explain!
+    circleSearchActive: false,
     lensRelX: 0.52,         // Relative [0..1] position inside #manuscriptSurface
     lensRelY: 0.52,
     x: 88,
@@ -211,10 +213,10 @@
   };
 
   const CLICK_GREETINGS = [
-    "Hi! I'm Lumi, your study companion.",
+    "Hi! I'm Lumi! Hold left-click on me for Circle to Search—or drag me onto anything!",
     "Start typing in the search bar—I'll glide right around it with you!",
-    "Scroll to Chapter XI to watch me magnify your notes live!",
-    "Need C, C++, Java, HTML, Physics, Chem or Full-Body Anatomy? Click ✦ Ask Lumi!",
+    "Drag me onto any organ, 3D graph, lab bench, or text and I'll explain it!",
+    "Hold left-click on me (0.5s) to wash the screen & circle anything to search!",
     "14 campus PCs are open 2–3 PM in BSN Lab 304!"
   ];
 
@@ -224,7 +226,8 @@
     speak: speakInBubble,
     scanManuscript: glideLensAcrossManuscript,
     runCommand: handleAssistantCommand,
-    openChat: () => toggleLiquidGlassChat(true)
+    openChat: () => toggleLiquidGlassChat(true),
+    circleToSearch: () => triggerFullScreenRippleAndCircleSearch()
   };
 
   // Compatibility bridge for "✦ Glide Liquid Glass Lens" button in Chapter XI
@@ -310,7 +313,7 @@
         `<div class="lg-dots" id="lgTypingDots" hidden><span></span><span></span><span></span></div>` +
         `<div class="lg-bubble-text-wrap" id="lgBubbleTextWrap"><span id="lgBubbleText"></span><span class="lg-caret" id="lgBubbleCaret"></span></div>` +
       `</div>` +
-      `<button type="button" class="lg-orb-btn" id="lgOrbBtn" aria-label="Lumi Study Companion">` +
+      `<button type="button" class="lg-orb-btn" id="lgOrbBtn" aria-label="Lumi Study Companion" title="Click: Say Hi · Hold Left-Click (0.5s): Circle to Search · Drag onto anything: Explain!">` +
         `<div class="lg-ball" id="lgBall">` +
           `<canvas class="lg-glass-canvas" id="lgGlassCanvas" width="160" height="160"></canvas>` +
           `<div class="lg-inside">` +
@@ -923,6 +926,483 @@
     }, 280);
   }
 
+  // ------------------------------------------------------------------------
+  // CIRCLE-TO-SEARCH (0.5S FULL-SCREEN RIPPLE + LIGHTEST LUMI SHADE)
+  // & DRAG-LUMI-ONTO-ANYTHING VISUAL INSPECTOR
+  // ------------------------------------------------------------------------
+  let ctsOverlayEl = null;
+  let ctsCanvasEl = null;
+  let ctsCtx = null;
+  let ctsDrawing = false;
+  let ctsPoints = [];
+  let explainPopoverEl = null;
+  let lastHoveredDropEl = null;
+  let lastAnalyzedContext = "";
+
+  function ensureCircleSearchDOM() {
+    if (!ctsOverlayEl) {
+      ctsOverlayEl = document.createElement("div");
+      ctsOverlayEl.id = "lumiCtsOverlay";
+      ctsOverlayEl.className = "lumi-cts-overlay";
+      ctsOverlayEl.setAttribute("hidden", "");
+      ctsOverlayEl.innerHTML = `
+        <div class="lumi-cts-banner">
+          <span class="cts-orb-dot"></span>
+          <span><strong>Lumi Circle to Search</strong> — Draw a circle around anything (or click any spot)</span>
+          <button type="button" class="cts-exit-btn" id="lumiCtsExitBtn">✕ Exit</button>
+        </div>
+        <canvas class="lumi-cts-canvas" id="lumiCtsCanvas"></canvas>
+      `;
+      document.body.appendChild(ctsOverlayEl);
+
+      ctsCanvasEl = document.getElementById("lumiCtsCanvas");
+      ctsCtx = ctsCanvasEl.getContext("2d");
+
+      document.getElementById("lumiCtsExitBtn")?.addEventListener("click", exitCircleToSearch);
+      bindCtsCanvasDrawing();
+    }
+
+    if (!explainPopoverEl) {
+      explainPopoverEl = document.createElement("div");
+      explainPopoverEl.id = "lumiExplainPopover";
+      explainPopoverEl.className = "lumi-explain-popover";
+      explainPopoverEl.setAttribute("hidden", "");
+      explainPopoverEl.innerHTML = `
+        <div class="lep-header">
+          <span class="lep-kicker"><span class="cts-orb-dot"></span> <span id="lepModeTitle">LUMI VISUAL SEARCH</span></span>
+          <button type="button" class="lep-close" id="lepCloseBtn" aria-label="Close">✕</button>
+        </div>
+        <div class="lep-target-chip" id="lepTargetChip">Selected Topic</div>
+        <div class="lep-body" id="lepBody"></div>
+        <div class="lep-actions" id="lepActions"></div>
+        <form class="lep-followup-form" id="lepFollowupForm">
+          <input type="text" id="lepFollowupInput" placeholder="Ask Lumi more about this..." autocomplete="off" />
+          <button type="submit" aria-label="Ask follow-up">↑</button>
+        </form>
+      `;
+      document.body.appendChild(explainPopoverEl);
+
+      document.getElementById("lepCloseBtn")?.addEventListener("click", () => {
+        explainPopoverEl.setAttribute("hidden", "");
+      });
+
+      document.getElementById("lepFollowupForm")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const inp = document.getElementById("lepFollowupInput");
+        const q = (inp?.value || "").trim();
+        if (!q) return;
+        inp.value = "";
+        const combined = lastAnalyzedContext ? `${q} (Context: ${lastAnalyzedContext})` : q;
+        const bodyEl = document.getElementById("lepBody");
+        if (bodyEl) {
+          bodyEl.innerHTML = typeof window.generateSmartExamAnswer === "function"
+            ? window.generateSmartExamAnswer(combined)
+            : `<strong>Lumi:</strong> Here is a breakdown for <em>${q.replace(/</g, "&lt;")}</em> related to <strong>${lastAnalyzedContext}</strong>.`;
+        }
+        triggerCausticWave();
+      });
+    }
+  }
+
+  // Fires the 0.5-second full-screen expanding ripple from Lumi, then bathes screen in lightest Lumi shade!
+  function triggerFullScreenRippleAndCircleSearch(originX = null, originY = null) {
+    ensureCircleSearchDOM();
+    explainPopoverEl?.setAttribute("hidden", "");
+    document.getElementById("lgSpeechBubble")?.classList.remove("open");
+
+    const rPx = 60 * agent.scale;
+    const ox = originX !== null ? originX : (agent.x + rPx);
+    const oy = originY !== null ? originY : (agent.y + rPx);
+
+    // 1. 0.5s Full-Screen Expanding Lumi Ripple Wave
+    const rippleWrap = document.createElement("div");
+    rippleWrap.className = "lumi-fullscreen-ripple";
+    rippleWrap.style.setProperty("--rx", `${ox.toFixed(1)}px`);
+    rippleWrap.style.setProperty("--ry", `${oy.toFixed(1)}px`);
+    rippleWrap.innerHTML = `<div class="lumi-ripple-ring"></div>`;
+    document.body.appendChild(rippleWrap);
+
+    spawnCelebrationBurst(ox, oy, 10, 16);
+    triggerCausticWave();
+    agent.happySquintUntil = performance.now() + 900;
+    agent.wobble = 1.45;
+
+    // Activate Lightest-Lumi-Shade Circle-to-Search Overlay as the 0.5s ripple washes across screen
+    setTimeout(() => {
+      agent.circleSearchActive = true;
+      document.getElementById("lgGreeter")?.setAttribute("data-cts-active", "true");
+      ctsCanvasEl.width = window.innerWidth;
+      ctsCanvasEl.height = window.innerHeight;
+      ctsCtx.clearRect(0, 0, ctsCanvasEl.width, ctsCanvasEl.height);
+      ctsOverlayEl.removeAttribute("hidden");
+    }, 180);
+
+    setTimeout(() => {
+      rippleWrap.remove();
+    }, 540);
+  }
+
+  function exitCircleToSearch() {
+    agent.circleSearchActive = false;
+    ctsDrawing = false;
+    ctsPoints = [];
+    document.getElementById("lgGreeter")?.removeAttribute("data-cts-active");
+    ctsOverlayEl?.setAttribute("hidden", "");
+  }
+
+  function bindCtsCanvasDrawing() {
+    if (!ctsCanvasEl) return;
+
+    ctsCanvasEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      explainPopoverEl?.setAttribute("hidden", "");
+      ctsDrawing = true;
+      ctsPoints = [{ x: e.clientX, y: e.clientY }];
+      ctsCanvasEl.width = window.innerWidth;
+      ctsCanvasEl.height = window.innerHeight;
+      ctsCtx.clearRect(0, 0, ctsCanvasEl.width, ctsCanvasEl.height);
+      ctsCanvasEl.setPointerCapture?.(e.pointerId);
+    });
+
+    ctsCanvasEl.addEventListener("pointermove", (e) => {
+      if (!ctsDrawing) return;
+      const pt = { x: e.clientX, y: e.clientY };
+      ctsPoints.push(pt);
+
+      // Trail tiny warm Lumi sparkles along the drawn circle!
+      if (ctsPoints.length % 2 === 0) {
+        agent.particles.push({
+          kind: "spark",
+          x: pt.x + (Math.random() - 0.5) * 8,
+          y: pt.y + (Math.random() - 0.5) * 8,
+          vx: (Math.random() - 0.5) * 1.4,
+          vy: (Math.random() - 0.5) * 1.4 - 0.5,
+          size: 2.2 + Math.random() * 2,
+          color: ctsPoints.length % 4 === 0 ? "#FFD23F" : "#EA562E",
+          life: 0.9,
+          decay: 0.032
+        });
+      }
+
+      redrawLassoStroke(false);
+    });
+
+    ctsCanvasEl.addEventListener("pointerup", (e) => {
+      if (!ctsDrawing) return;
+      ctsDrawing = false;
+
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      let pathLen = 0;
+      for (let i = 0; i < ctsPoints.length; i++) {
+        const p = ctsPoints[i];
+        minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+        maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+        if (i > 0) pathLen += Math.hypot(p.x - ctsPoints[i - 1].x, p.y - ctsPoints[i - 1].y);
+      }
+
+      // If user simply clicked a spot instead of drawing a large loop, synthesize a neat 54px circle!
+      if (pathLen < 24) {
+        const cx = e.clientX, cy = e.clientY, rad = 54;
+        ctsPoints = [];
+        for (let a = 0; a <= Math.PI * 2.08; a += 0.16) {
+          ctsPoints.push({ x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad * 0.86 });
+        }
+        minX = cx - rad; maxX = cx + rad;
+        minY = cy - rad * 0.86; maxY = cy + rad * 0.86;
+      }
+
+      redrawLassoStroke(true, { minX, minY, maxX, maxY });
+
+      const bbox = {
+        minX: Math.max(0, minX - 8),
+        minY: Math.max(0, minY - 8),
+        maxX: Math.min(window.innerWidth, maxX + 8),
+        maxY: Math.min(window.innerHeight, maxY + 8),
+        cx: (minX + maxX) * 0.5,
+        cy: (minY + maxY) * 0.5
+      };
+
+      // Fly Lumi over to the circled region & analyze what's inside!
+      agent.inLensSection = false;
+      agent.searchingBar = false;
+      agent.mode = "escort";
+      agent.targetScale = 0.62;
+      document.getElementById("lgAgentRoom")?.setAttribute("data-home", "false");
+      agent.targetX = Math.max(20, Math.min(window.innerWidth - 110, bbox.minX - 76));
+      agent.targetY = Math.max(68, Math.min(window.innerHeight - 110, bbox.cy - 36));
+      spawnCelebrationBurst(bbox.cx, bbox.cy, 7, 12);
+
+      analyzeScreenRegionAndExplain(bbox, "circle");
+    });
+  }
+
+  function redrawLassoStroke(completed, box = null) {
+    if (!ctsCtx || !ctsCanvasEl || ctsPoints.length === 0) return;
+    ctsCtx.clearRect(0, 0, ctsCanvasEl.width, ctsCanvasEl.height);
+
+    const grad = ctsCtx.createLinearGradient(0, 0, ctsCanvasEl.width, ctsCanvasEl.height);
+    grad.addColorStop(0, "#EA562E");
+    grad.addColorStop(0.5, "#FFB347");
+    grad.addColorStop(1, "#EC79B8");
+
+    ctsCtx.save();
+    ctsCtx.lineJoin = "round";
+    ctsCtx.lineCap = "round";
+    ctsCtx.shadowColor = "rgba(234, 86, 46, 0.65)";
+    ctsCtx.shadowBlur = 16;
+    ctsCtx.strokeStyle = grad;
+    ctsCtx.lineWidth = 4.5;
+
+    ctsCtx.beginPath();
+    ctsPoints.forEach((p, idx) => idx === 0 ? ctsCtx.moveTo(p.x, p.y) : ctsCtx.lineTo(p.x, p.y));
+    ctsCtx.stroke();
+
+    // Inner bright white-gold core line for Liquid Glass glow
+    ctsCtx.shadowBlur = 0;
+    ctsCtx.strokeStyle = "rgba(255, 250, 235, 0.85)";
+    ctsCtx.lineWidth = 1.6;
+    ctsCtx.stroke();
+
+    if (completed && box) {
+      const pad = 8;
+      const rx = box.minX - pad, ry = box.minY - pad;
+      const rw = Math.max(36, (box.maxX - box.minX) + pad * 2);
+      const rh = Math.max(28, (box.maxY - box.minY) + pad * 2);
+      ctsCtx.fillStyle = "rgba(255, 255, 255, 0.22)";
+      ctsCtx.strokeStyle = "rgba(234, 86, 46, 0.55)";
+      ctsCtx.lineWidth = 1.5;
+      ctsCtx.setLineDash([6, 5]);
+      ctsCtx.beginPath();
+      if (ctsCtx.roundRect) ctsCtx.roundRect(rx, ry, rw, rh, 16);
+      else ctsCtx.rect(rx, ry, rw, rh);
+      ctsCtx.fill();
+      ctsCtx.stroke();
+    }
+    ctsCtx.restore();
+  }
+
+  // Deep DOM + 3D/Science Canvas Visual Region Analyzer!
+  function probeUnderlyingElement(x, y) {
+    const prevO = ctsOverlayEl ? ctsOverlayEl.style.pointerEvents : "";
+    const prevG = document.getElementById("lgGreeter");
+    const prevP = explainPopoverEl ? explainPopoverEl.style.pointerEvents : "";
+    if (ctsOverlayEl) ctsOverlayEl.style.pointerEvents = "none";
+    if (explainPopoverEl) explainPopoverEl.style.pointerEvents = "none";
+    if (prevG) prevG.style.visibility = "hidden";
+
+    const el = document.elementFromPoint(x, y);
+
+    if (ctsOverlayEl) ctsOverlayEl.style.pointerEvents = prevO;
+    if (explainPopoverEl) explainPopoverEl.style.pointerEvents = prevP;
+    if (prevG) prevG.style.visibility = "";
+    return el;
+  }
+
+  function collectTextInBoundingBox(bbox) {
+    const snippets = [];
+    const seen = new Set();
+    const candidates = document.querySelectorAll("h1, h2, h3, h4, p, strong, em, code, button, option, .clc-name, .clc-sw, .nav-label, .anat-label-card, .resource-card, .recipe-card, .cad-drill-item");
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      const overlapX = Math.max(0, Math.min(r.right, bbox.maxX) - Math.max(r.left, bbox.minX));
+      const overlapY = Math.max(0, Math.min(r.bottom, bbox.maxY) - Math.max(r.top, bbox.minY));
+      if (overlapX * overlapY > 30) {
+        const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+        if (txt && txt.length >= 2 && txt.length <= 180 && !seen.has(txt)) {
+          seen.add(txt);
+          snippets.push(txt);
+        }
+      }
+    }
+    return snippets;
+  }
+
+  function analyzeScreenRegionAndExplain(bbox, sourceMode = "circle") {
+    ensureCircleSearchDOM();
+    const centerEl = probeUnderlyingElement(bbox.cx, bbox.cy);
+
+    let title = "Visual Selection";
+    let explanationHtml = "";
+    let actionBtn = null;
+
+    // 1. Check specialized interactive canvases first!
+    const hitCanvas = centerEl?.closest?.("canvas") || (centerEl?.tagName === "CANVAS" ? centerEl : null);
+
+    if (hitCanvas?.id === "anatomyDissectionCanvas" && typeof ANATOMY_REGIONS === "object" && typeof anatomyState === "object") {
+      const r = hitCanvas.getBoundingClientRect();
+      const nx = (bbox.cx - r.left) / r.width;
+      const ny = (bbox.cy - r.top) / r.height;
+      const parts = ANATOMY_REGIONS[anatomyState.region]?.parts || {};
+      let bestKey = null, bestD = 99;
+      for (const [k, pt] of Object.entries(parts)) {
+        const d = Math.hypot(nx - pt.x, ny - pt.y);
+        if (d < bestD) { bestD = d; bestKey = k; }
+      }
+      const matched = bestKey ? parts[bestKey] : null;
+      if (matched) {
+        window.inspectAnatomyPart?.(bestKey, document.querySelector(`.anat-label-card[data-part="${bestKey}"]`));
+        title = `${matched.title} (${matched.latin})`;
+        explanationHtml = matched.note;
+        actionBtn = { label: "🫀 Open Full-Body Reference", fn: () => { exitCircleToSearch(); window.openZAnatomyModal?.(); } };
+      }
+    } else if (hitCanvas?.id === "matlabSurfaceCanvas") {
+      const om = typeof matlabState === "object" ? matlabState.freq.toFixed(1) : "2.4";
+      const ze = typeof matlabState === "object" ? matlabState.damp.toFixed(2) : "0.18";
+      title = `MATLAB 3D Radial Wave Mesh (ω = ${om}, ζ = ${ze})`;
+      explanationHtml = `<strong>3D Surface Equation:</strong> Plots <code>Z = cos(ω·R) .* exp(-ζ·R)</code> across a 2D <code>meshgrid(X, Y)</code> where <code>R = sqrt(X.^2 + Y.^2)</code>.<br/>• Increasing <strong>ω (${om})</strong> packs more concentric wave crests; increasing <strong>ζ (${ze})</strong> damps outer amplitude exponentially.<br/>• <strong>Exam Viva Tip:</strong> Use <code>surf(X,Y,Z); shading interp; colorbar;</code> for smooth interpolated surface plots!`;
+      actionBtn = { label: "▶ Run in Free MATLAB Compiler", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.openCompilerPage?.("matlab"); } };
+    } else if (hitCanvas?.id === "solidworksCanvas") {
+      const ex = typeof cadState === "object" ? Math.round(cadState.explode * 100) : 22;
+      const rad = typeof cadState === "object" ? cadState.outerR * 2 : 120;
+      title = `SolidWorks 3D Flange Coupling (Ø${rad} mm · ${ex}% Exploded)`;
+      explanationHtml = `<strong>CAED Parametric Assembly:</strong> Combines a stepped shaft hub, outer bolt flange (4×M10 pitch circle), and mating retaining ring.<br/>• <strong>1st-Angle Projection Rule:</strong> Front View sits above XY (VP), Top View sits below XY (HP).<br/>• <strong>Isometric Exam Rule:</strong> True lengths along 30° isometric axes foreshorten by <code>cos(30°)/cos(45°) ≈ 0.8165×</code>.`;
+      actionBtn = { label: "📐 Open SolidWorks Cloud CAD", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.openCompilerPage?.("solidworks"); } };
+    } else if (hitCanvas?.id === "physicsLabCanvas") {
+      const pMode = typeof physState === "object" ? physState.mode : "optics";
+      title = pMode === "optics" ? "Physics Ray-Optics Convex Lens Bench" : (pMode === "cro" ? "CRO X-Y Lissajous Oscilloscope" : "Projectile Kinematics Trajectory");
+      explanationHtml = pMode === "optics"
+        ? `<strong>Thin Lens Formula:</strong> <code>1/f = 1/v - 1/u</code> (Cartesian sign convention: object distance <code>u &lt; 0</code>, convex focal length <code>f &gt; 0</code>).<br/>• Ray 1 (parallel to principal axis) refracts through focus <code>F'</code>; Ray 2 passes undeviated through optical center <code>O</code>.`
+        : (pMode === "cro"
+          ? `<strong>CRO Lissajous Figures:</strong> Formed by applying perpendicular sinusoidal voltages <code>Vx = A sin(ωx t)</code> and <code>Vy = B sin(ωy t + δ)</code>. Frequency ratio equals horizontal-to-vertical tangent touches!`
+          : `<strong>Projectile Motion:</strong> Horizontal velocity <code>ux = u cos θ</code> remains constant; vertical motion follows <code>y(t) = (u sin θ)t - ½gt²</code>. Max range occurs at <code>θ = 45°</code>.`);
+    } else if (hitCanvas?.id === "chemistryLabCanvas") {
+      const vol = typeof chemState === "object" ? chemState.volAdded.toFixed(1) : "0.0";
+      const ph = typeof computeStrongAcidBasePH === "function" && typeof chemState === "object" ? computeStrongAcidBasePH(chemState.volAdded).toFixed(2) : "1.00";
+      title = `Volumetric Acid-Base Titration (${vol} mL NaOH · pH ${ph})`;
+      explanationHtml = `<strong>0.10 M HCl vs 0.10 M NaOH Titration:</strong> Equivalence point occurs at <strong>25.0 mL</strong> (<code>N₁V₁ = N₂V₂</code>, stoichiometric <code>pH = 7.00</code>).<br/>• Near 25 mL, a single 0.2 mL drop triggers a steep vertical pH jump from ~4.3 to ~9.7, shifting Phenolphthalein from colorless to quinonoid pink (<code>pH &gt; 8.2</code>)!`;
+    } else {
+      // 2. Extract overlapping DOM text / cards / buttons inside the user's circle or drop spot!
+      const texts = collectTextInBoundingBox(bbox);
+      const cardEl = centerEl?.closest?.(".anat-label-card, .resource-card, .recipe-card, .cad-drill-item, .campus-lab-card, .floating-cartridge, .seat-btn, .manuscript-lens-card, .quick-launcher-card, .nav-group");
+      const fallbackText = (cardEl?.textContent || centerEl?.textContent || "ShiftLab Study Module").replace(/\s+/g, " ").trim();
+      const extracted = (texts.length > 0 ? texts.slice(0, 3).join(" · ") : fallbackText).slice(0, 140);
+
+      title = extracted.slice(0, 68) + (extracted.length > 68 ? "…" : "");
+      explanationHtml = buildContextualVisualSearchAnswer(extracted, centerEl);
+
+      // Attach smart contextual shortcut button if relevant
+      const low = extracted.toLowerCase();
+      if (low.includes("c++") || low.includes("dijkstra") || low.includes("stl")) {
+        actionBtn = { label: "▶ Open C++23 Compiler", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.openCompilerPage?.("cpp"); } };
+      } else if (low.includes("java") || low.includes("thread")) {
+        actionBtn = { label: "▶ Open Java 25 Compiler", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.openCompilerPage?.("java"); } };
+      } else if (low.includes("html") || low.includes("web")) {
+        actionBtn = { label: "▶ Open Live HTML Sandbox", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.openCompilerPage?.("html"); } };
+      } else if (low.includes("linked list") || low.includes("gcc") || /\bc\b/.test(low)) {
+        actionBtn = { label: "▶ Open C (GCC) Compiler", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.openCompilerPage?.("c"); } };
+      } else if (low.includes("matlab") || low.includes("eigen") || low.includes("ode45")) {
+        actionBtn = { label: "▶ Open MATLAB Compiler", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.openCompilerPage?.("matlab"); } };
+      } else if (low.includes("solidworks") || low.includes("caed") || low.includes("isometric")) {
+        actionBtn = { label: "📐 Open SolidWorks Sandbox", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.openCompilerPage?.("solidworks"); } };
+      } else if (low.includes("lab 304") || low.includes("pc-") || low.includes("slot") || low.includes("2:00")) {
+        actionBtn = { label: "🪑 Reserve 2–3 PM Campus PC", fn: () => { exitCircleToSearch(); explainPopoverEl.setAttribute("hidden", ""); window.scrollToSection?.("section-slots"); } };
+      }
+    }
+
+    lastAnalyzedContext = title;
+
+    document.getElementById("lepModeTitle").textContent =
+      sourceMode === "drop" ? "LUMI DROP-TO-EXPLAIN" : "LUMI CIRCLE TO SEARCH";
+    document.getElementById("lepTargetChip").textContent = title;
+    document.getElementById("lepBody").innerHTML = explanationHtml;
+
+    const actionsWrap = document.getElementById("lepActions");
+    actionsWrap.innerHTML = "";
+    if (actionBtn) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "lep-btn primary";
+      b.textContent = actionBtn.label;
+      b.addEventListener("click", actionBtn.fn);
+      actionsWrap.appendChild(b);
+    }
+
+    const circleAgainBtn = document.createElement("button");
+    circleAgainBtn.type = "button";
+    circleAgainBtn.className = "lep-btn";
+    circleAgainBtn.textContent = agent.circleSearchActive ? "◎ Circle Something Else" : "◎ Launch Circle to Search";
+    circleAgainBtn.addEventListener("click", () => {
+      explainPopoverEl.setAttribute("hidden", "");
+      if (agent.circleSearchActive && ctsCtx && ctsCanvasEl) {
+        ctsCtx.clearRect(0, 0, ctsCanvasEl.width, ctsCanvasEl.height);
+      } else {
+        triggerFullScreenRippleAndCircleSearch();
+      }
+    });
+    actionsWrap.appendChild(circleAgainBtn);
+
+    if (agent.circleSearchActive) {
+      const doneBtn = document.createElement("button");
+      doneBtn.type = "button";
+      doneBtn.className = "lep-btn";
+      doneBtn.textContent = "✓ Done";
+      doneBtn.addEventListener("click", () => {
+        explainPopoverEl.setAttribute("hidden", "");
+        exitCircleToSearch();
+      });
+      actionsWrap.appendChild(doneBtn);
+    }
+
+    // Position the Floating Result Card cleanly beside the circled/dropped region without going off-screen
+    explainPopoverEl.removeAttribute("hidden");
+    const popW = 390, popH = 275;
+    let leftPos = bbox.maxX + 16;
+    if (leftPos + popW > window.innerWidth - 16) {
+      leftPos = Math.max(16, bbox.minX - popW - 16);
+    }
+    if (leftPos < 16 || leftPos + popW > window.innerWidth - 16) {
+      leftPos = Math.max(16, Math.min(window.innerWidth - popW - 16, bbox.cx - popW * 0.5));
+    }
+    const topPos = Math.max(72, Math.min(window.innerHeight - popH - 20, bbox.cy - 90));
+    explainPopoverEl.style.left = `${leftPos}px`;
+    explainPopoverEl.style.top = `${topPos}px`;
+  }
+
+  function buildContextualVisualSearchAnswer(text, hitEl) {
+    const low = text.toLowerCase();
+    // Delegate known exam/anatomy/code topics to our rich smart answer engine first!
+    if (
+      low.includes("eigen") || low.includes("ode45") || low.includes("matlab") ||
+      low.includes("pointer") || low.includes("malloc") || low.includes("dijkstra") || low.includes("c++") ||
+      low.includes("java") || low.includes("thread") ||
+      low.includes("titration") || low.includes("phenolphthalein") || low.includes("ph") ||
+      low.includes("heart") || low.includes("lung") || low.includes("liver") || low.includes("kidney") ||
+      low.includes("brain") || low.includes("femur") || low.includes("sciatic") || low.includes("brachial") ||
+      low.includes("artery") || low.includes("vein") || low.includes("muscle") || low.includes("bone")
+    ) {
+      if (typeof window.generateSmartExamAnswer === "function") {
+        return window.generateSmartExamAnswer(text);
+      }
+    }
+
+    if (low.includes("pc-") || low.includes("workstation") || low.includes("lab 304") || low.includes("studio 108") || low.includes("reserved for lecture")) {
+      return `<strong>Lumi · Campus 1-Hour Slot Guide:</strong><br/>• Green workstations have your verified exam software pre-installed and are <strong>lecture-free during 2:00 – 3:00 PM</strong>.<br/>• Striped grey cards indicate rooms blocked by ongoing lectures so you don’t waste your break walking to a busy hall.<br/>• Click any green seat (e.g. <code>PC-07</code>) and tap <strong>Reserve 1-Hr Slot →</strong> for an instant unlock PIN!`;
+    }
+
+    if (low.includes("solidworks") || low.includes("caed") || low.includes("orthographic") || low.includes("pyramid") || low.includes("isometric")) {
+      return `<strong>Lumi · CAED &amp; SolidWorks Guide:</strong><br/>• <strong>First-Angle Projection:</strong> Front View (VP) sits above the XY line; Top View (HP) sits below XY.<br/>• <strong>Inclination Cross-Rule:</strong> True angle with HP (θ) is always visible in Front View; true angle with VP (φ) appears in Top View.<br/>• Launch the SolidWorks Cloud Sandbox to verify hidden dashed lines in 3D!`;
+    }
+
+    if (low.includes("html") || low.includes("css") || low.includes("web")) {
+      return `<strong>Lumi · Live HTML5 / CSS3 / JS Guide:</strong><br/>• Our built-in Web Sandbox renders your HTML, Flexbox/Grid CSS, and DOM JavaScript <strong>live inside a split-screen preview</strong> as you type—zero local setup needed before your Web Tech practical!`;
+    }
+
+    if (low.includes("quantum") || low.includes("photon")) {
+      return `<strong>Lumi · Quantum Key Distribution (BB84):</strong><br/>• Security comes directly from Heisenberg’s Uncertainty Principle: measuring polarized single photons irreversibly alters their quantum state, exposing any eavesdropper via elevated bit-error rates.`;
+    }
+
+    return `<strong>Lumi Search Result for "${text.slice(0, 56)}${text.length > 56 ? '…' : ''}":</strong><br/>• <strong>What this does:</strong> Part of ShiftLab’s zero-install practical exam hub—designed so you can practise paid lab tools or book an open 1-hour campus workstation.<br/>• <strong>Next Step:</strong> Type any specific Viva doubt or formula in the follow-up bar below and I’ll break it down step-by-step!`;
+  }
+
+  function clearDropHoverHighlight() {
+    if (lastHoveredDropEl) {
+      lastHoveredDropEl.removeAttribute("data-lumi-drop-hover");
+      lastHoveredDropEl = null;
+    }
+  }
+
   function bindAgentEvents() {
     const orbBtn = document.getElementById("lgOrbBtn");
     const askTrigger = document.getElementById("lgAskTrigger");
@@ -931,27 +1411,88 @@
     const form = document.getElementById("lgCapForm");
     const capsule = document.getElementById("lgChatCapsule");
 
-    // Allow dragging the orb directly anywhere inside Manuscript Lens Mode!
+    // 3-IN-1 GESTURE ENGINE ON LUMI:
+    // 1) Quick Click (< 460ms, < 12px move) -> Cheerful Greeting & Flowers
+    // 2) Hold Left-Click (~480ms stationary) -> 0.5s Full-Screen Ripple + Lightest-Lumi Circle-to-Search!
+    // 3) Drag Lumi (> 12px move) anywhere on page -> Drop onto any element/canvas/text to Explain it!
+    let pointerIsDown = false;
+    let downX = 0, downY = 0;
+    let holdTimer = null;
+    let holdFired = false;
     let dragMoved = false;
+
     orbBtn?.addEventListener("pointerdown", (e) => {
-      if (agent.inLensSection) {
-        agent.draggingLens = true;
-        dragMoved = false;
-        orbBtn.setPointerCapture?.(e.pointerId);
-      }
+      if (e.button !== 0) return;
+      pointerIsDown = true;
+      downX = e.clientX;
+      downY = e.clientY;
+      holdFired = false;
+      dragMoved = false;
+      orbBtn.setPointerCapture?.(e.pointerId);
+      orbBtn.classList.add("holding-charge");
+
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => {
+        if (pointerIsDown && !dragMoved) {
+          holdFired = true;
+          pointerIsDown = false;
+          orbBtn.classList.remove("holding-charge");
+          const rPx = 60 * agent.scale;
+          triggerFullScreenRippleAndCircleSearch(agent.x + rPx, agent.y + rPx);
+        }
+      }, 480);
     });
+
     orbBtn?.addEventListener("pointermove", (e) => {
-      if (agent.draggingLens && agent.inLensSection) {
-        dragMoved = true;
-        const surf = document.getElementById("manuscriptSurface");
-        if (surf) {
-          const r = surf.getBoundingClientRect();
-          agent.lensRelX = Math.max(0.08, Math.min(0.92, (e.clientX - r.left) / r.width));
-          agent.lensRelY = Math.max(0.10, Math.min(0.90, (e.clientY - r.top) / r.height));
+      if (pointerIsDown && !holdFired) {
+        const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+        if (dist > 11) {
+          dragMoved = true;
+          clearTimeout(holdTimer);
+          orbBtn.classList.remove("holding-charge");
+
+          // Inside Chapter XI Manuscript Surface: steer the 122px magnifying lens
+          const surf = document.getElementById("manuscriptSurface");
+          const sr = surf?.getBoundingClientRect();
+          const insideManuscript = agent.inLensSection && sr &&
+            e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= sr.top && e.clientY <= sr.bottom;
+
+          if (insideManuscript) {
+            agent.draggingLens = true;
+            agent.lensRelX = Math.max(0.08, Math.min(0.92, (e.clientX - sr.left) / sr.width));
+            agent.lensRelY = Math.max(0.10, Math.min(0.90, (e.clientY - sr.top) / sr.height));
+          } else {
+            // DRAG LUMI ANYWHERE ON SCREEN TO DROP & EXPLAIN!
+            agent.draggingAnywhere = true;
+            agent.inLensSection = false;
+            agent.searchingBar = false;
+            agent.mode = "escort";
+            agent.targetScale = 0.64;
+            document.getElementById("lgAgentRoom")?.setAttribute("data-home", "false");
+            document.getElementById("lgSpeechBubble")?.classList.remove("open");
+
+            const rPx = 60 * agent.scale;
+            agent.x = agent.targetX = e.clientX - rPx;
+            agent.y = agent.targetY = e.clientY - rPx;
+            agent.vx = 0;
+            agent.vy = 0;
+
+            // Highlight underlying drop target element live!
+            const under = probeUnderlyingElement(e.clientX, e.clientY);
+            const highlightTarget = under?.closest?.("canvas, .anat-label-card, .resource-card, .recipe-card, .cad-drill-item, .campus-lab-card, .floating-cartridge, .seat-btn, .quick-launcher-card, p, h1, h2, h3") || under;
+            if (highlightTarget !== lastHoveredDropEl) {
+              clearDropHoverHighlight();
+              if (highlightTarget && highlightTarget !== document.body && highlightTarget !== document.documentElement) {
+                highlightTarget.setAttribute("data-lumi-drop-hover", "true");
+                lastHoveredDropEl = highlightTarget;
+              }
+            }
+          }
         }
         return;
       }
-      // Petting / rubbing interaction
+
+      // Hover petting / rubbing interaction when not dragging
       agent.petDistance += Math.hypot(e.movementX || 2, e.movementY || 2);
       agent.wobble = Math.min(1.4, agent.wobble + 0.12);
       if (agent.petDistance > 85) {
@@ -964,15 +1505,48 @@
         }
       }
     });
-    orbBtn?.addEventListener("pointerup", () => {
-      if (agent.draggingLens) {
-        agent.draggingLens = false;
-        if (!dragMoved) onOrbClicked();
+
+    const finishOrbPointer = (e) => {
+      clearTimeout(holdTimer);
+      orbBtn?.classList.remove("holding-charge");
+      if (!pointerIsDown) return;
+      pointerIsDown = false;
+
+      if (agent.draggingAnywhere) {
+        agent.draggingAnywhere = false;
+        clearDropHoverHighlight();
+        const dropX = e.clientX;
+        const dropY = e.clientY;
+        // Park Lumi neatly right beside where user dropped it & explain!
+        agent.targetX = Math.max(18, Math.min(window.innerWidth - 100, dropX - 78));
+        agent.targetY = Math.max(68, Math.min(window.innerHeight - 100, dropY - 38));
+        spawnCelebrationBurst(dropX, dropY, 6, 10);
+        analyzeScreenRegionAndExplain({
+          minX: dropX - 42, minY: dropY - 32,
+          maxX: dropX + 42, maxY: dropY + 32,
+          cx: dropX, cy: dropY
+        }, "drop");
         return;
       }
-    });
-    orbBtn?.addEventListener("click", () => {
-      if (!agent.inLensSection) onOrbClicked();
+
+      if (agent.draggingLens) {
+        agent.draggingLens = false;
+        return;
+      }
+
+      if (!holdFired && !dragMoved) {
+        onOrbClicked();
+      }
+    };
+
+    orbBtn?.addEventListener("pointerup", finishOrbPointer);
+    orbBtn?.addEventListener("pointercancel", () => {
+      clearTimeout(holdTimer);
+      pointerIsDown = false;
+      agent.draggingAnywhere = false;
+      agent.draggingLens = false;
+      orbBtn?.classList.remove("holding-charge");
+      clearDropHoverHighlight();
     });
 
     askTrigger?.addEventListener("click", () => toggleLiquidGlassChat());
@@ -1042,11 +1616,22 @@
     }, { passive: true });
 
     window.addEventListener("keydown", (e) => {
-      if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+      if (e.key === "Escape") {
+        if (agent.circleSearchActive) {
+          exitCircleToSearch();
+          explainPopoverEl?.setAttribute("hidden", "");
+          return;
+        }
+        if (explainPopoverEl && !explainPopoverEl.hasAttribute("hidden")) {
+          explainPopoverEl.setAttribute("hidden", "");
+          return;
+        }
+        if (agent.chatOpen) {
+          toggleLiquidGlassChat(false);
+        }
+      } else if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
         e.preventDefault();
         toggleLiquidGlassChat(true);
-      } else if (e.key === "Escape" && agent.chatOpen) {
-        toggleLiquidGlassChat(false);
       }
     });
   }
@@ -1060,7 +1645,11 @@
     const msSurface = document.getElementById("manuscriptSurface");
     const searchBox = document.getElementById("topAiOmniboxForm");
 
-    if (compilerOpen) {
+    if (agent.draggingAnywhere) {
+      // Keep Lumi locked 1:1 to cursor during drag-to-explain!
+      agent.vx = 0;
+      agent.vy = 0;
+    } else if (compilerOpen && agent.mode !== "escort") {
       agent.targetScale = 0.54;
       agent.targetX = 24;
       agent.targetY = window.innerHeight - 96;
@@ -1102,16 +1691,18 @@
       }
     }
 
-    // Smooth spring physics (snappier when tracking cursor inside Manuscript Lens!)
-    const stiff = agent.inLensSection ? 0.22 : (agent.mode === "home" ? 0.16 : 0.09);
-    const damp = agent.inLensSection ? 0.68 : 0.75;
-    agent.vx = (agent.vx + (agent.targetX - agent.x) * stiff) * damp;
-    agent.vy = (agent.vy + (agent.targetY - agent.y) * stiff) * damp;
-    agent.x += agent.vx;
-    agent.y += agent.vy;
+    // Smooth spring physics (snappier when tracking cursor inside Manuscript Lens; 1:1 locked when dragging!)
+    if (!agent.draggingAnywhere) {
+      const stiff = agent.inLensSection ? 0.22 : (agent.mode === "home" ? 0.16 : 0.09);
+      const damp = agent.inLensSection ? 0.68 : 0.75;
+      agent.vx = (agent.vx + (agent.targetX - agent.x) * stiff) * damp;
+      agent.vy = (agent.vy + (agent.targetY - agent.y) * stiff) * damp;
+      agent.x += agent.vx;
+      agent.y += agent.vy;
+    }
     agent.scale += (agent.targetScale - agent.scale) * 0.14;
 
-    const targetLensBlend = (agent.inLensSection && !compilerOpen) ? 1.0 : 0.28;
+    const targetLensBlend = (agent.draggingAnywhere || (agent.inLensSection && !compilerOpen)) ? 1.0 : 0.28;
     agent.lensBlend += (targetLensBlend - agent.lensBlend) * 0.12;
 
     const speed = Math.hypot(agent.vx, agent.vy);
